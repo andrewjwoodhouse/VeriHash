@@ -21,8 +21,8 @@ namespace VeriHash
         private FluentCard _webhookCard = null!;
         private FluentToggleSwitch _swWebhook = null!;
         private FluentTextBox _txtWebhookURL = null!;
-        private ComboBox _cbWebhookPreset = null!;
-        private ComboBox _cbWebhookMaxFiles = null!;
+        private FluentComboBox _cbWebhookPreset = null!;
+        private FluentComboBox _cbWebhookMaxFiles = null!;
         private FluentTextBox _txtWebhookJSON = null!;
 
         private sealed record IntChoiceOption(int Value, string Display)
@@ -148,7 +148,7 @@ namespace VeriHash
         private FluentTextBox _txtGrpcServiceName = null!;
         private FluentTextBox _txtGrpcMethodName = null!;
         private FluentTextBox _txtGrpcAuthToken = null!;
-        private ComboBox _cbGrpcBatchSize = null!;
+        private FluentComboBox _cbGrpcBatchSize = null!;
         private FluentTextBox _txtGrpcResponse = null!;
         private FluentButton _bTestGrpc = null!;
         private FluentButton _bViewProto = null!;
@@ -449,11 +449,10 @@ namespace VeriHash
             lblPreset.Anchor = AnchorStyles.Left;
             lblPreset.Margin = new Padding(0, DpiScale(4), DpiScale(12), DpiScale(4));
 
-            _cbWebhookPreset = new ComboBox
+            _cbWebhookPreset = new FluentComboBox
             {
                 Dock = DockStyle.Fill,
-                DropDownStyle = ComboBoxStyle.DropDownList,
-                FlatStyle = FlatStyle.Flat,
+                Height = inputH,
                 Font = Windows11Theme.Body,
                 Margin = Padding.Empty
             };
@@ -492,11 +491,10 @@ namespace VeriHash
             lblMaxFiles.Anchor = AnchorStyles.Left;
             lblMaxFiles.Margin = new Padding(0, DpiScale(4), DpiScale(12), DpiScale(4));
 
-            _cbWebhookMaxFiles = new ComboBox
+            _cbWebhookMaxFiles = new FluentComboBox
             {
                 Dock = DockStyle.Fill,
-                DropDownStyle = ComboBoxStyle.DropDownList,
-                FlatStyle = FlatStyle.Flat,
+                Height = inputH,
                 Font = Windows11Theme.Body,
                 Margin = Padding.Empty
             };
@@ -777,11 +775,10 @@ namespace VeriHash
             lblGrpcBatch.Anchor = AnchorStyles.Left;
             lblGrpcBatch.Margin = new Padding(0, DpiScale(4), DpiScale(12), DpiScale(4));
 
-            _cbGrpcBatchSize = new ComboBox
+            _cbGrpcBatchSize = new FluentComboBox
             {
                 Dock = DockStyle.Fill,
-                DropDownStyle = ComboBoxStyle.DropDownList,
-                FlatStyle = FlatStyle.Flat,
+                Height = inputH,
                 Font = Windows11Theme.Body,
                 Margin = Padding.Empty
             };
@@ -1039,12 +1036,9 @@ namespace VeriHash
             foreach (var lbl in _secondaryLabels)
                 lbl.ForeColor = palette.TextSecondary;
 
-            _cbWebhookPreset.BackColor = palette.InputBackground;
-            _cbWebhookPreset.ForeColor = palette.TextPrimary;
-            _cbWebhookMaxFiles.BackColor = palette.InputBackground;
-            _cbWebhookMaxFiles.ForeColor = palette.TextPrimary;
-            _cbGrpcBatchSize.BackColor = palette.InputBackground;
-            _cbGrpcBatchSize.ForeColor = palette.TextPrimary;
+            _cbWebhookPreset.ApplyTheme();
+            _cbWebhookMaxFiles.ApplyTheme();
+            _cbGrpcBatchSize.ApplyTheme();
 
             _txtWebhookURL.ApplyTheme();
             _txtWebhookJSON.ApplyTheme();
@@ -1056,7 +1050,7 @@ namespace VeriHash
             _txtGrpcResponse.ApplyTheme();
         }
 
-        private static void SelectIntOption(ComboBox cb, IntChoiceOption[] options, int savedValue, int fallbackValue)
+        private static void SelectIntOption(FluentComboBox cb, IntChoiceOption[] options, int savedValue, int fallbackValue)
         {
             int idx = Array.FindIndex(options, o => o.Value == savedValue);
             if (idx < 0)

@@ -1080,14 +1080,24 @@ namespace VeriHash.UI
 
         protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
         {
-            if (!e.Item.Selected) return;
+            bool isChecked = e.Item is ToolStripMenuItem mi && mi.Checked;
+            if (!e.Item.Selected && !isChecked) return;
+
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             var palette = Windows11Theme.Current;
             var rect = new RectangleF(4, 2, e.Item.Width - 8, e.Item.Height - 4);
             using var path = Windows11Theme.CreateRoundedRectPath(rect, 4f);
-            using var brush = new SolidBrush(palette.SubtleHover);
+            using var brush = new SolidBrush(e.Item.Selected ? palette.SubtleHover : palette.ControlFillHover);
             g.FillPath(brush, path);
+
+            if (isChecked)
+            {
+                var pillRect = new RectangleF(7f, (e.Item.Height - 14f) / 2f, 3f, 14f);
+                using var pillPath = Windows11Theme.CreateRoundedRectPath(pillRect, 1.5f);
+                using var pillBrush = new SolidBrush(palette.Accent);
+                g.FillPath(pillBrush, pillPath);
+            }
         }
 
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
@@ -1111,6 +1121,345 @@ namespace VeriHash.UI
             public override Color ImageMarginGradientEnd => Windows11Theme.Current.CardBackground;
             public override Color MenuBorder => Windows11Theme.Current.CardBorder;
             public override Color ToolStripDropDownBackground => Windows11Theme.Current.CardBackground;
+        }
+    }
+
+    /// <summary>
+    /// Pure Windows 11 Fluent dropdown selector with zero native Win32 ComboBox chrome or white borders.
+    /// Matches FluentTextBox corner radius, border, hover, and Light/Dark theming.
+    /// </summary>
+    public class FluentComboBox : Control
+    {
+        public sealed class ItemCollection
+        {
+            private readonly FluentComboBox _owner;
+            private readonly List<object> _items = new();
+
+            internal ItemCollection(FluentComboBox owner) => _owner = owner;
+
+            public int Count => _items.Count;
+            public object this[int index] => _items[index];
+
+            public void Add(object item)
+            {
+                _items.Add(item);
+                _owner.Invalidate();
+            }
+
+            public void AddRange(IEnumerable<object> items)
+            {
+                _items.AddRange(items);
+                _owner.Invalidate();
+            }
+
+            public void Clear()
+            {
+                _items.Clear();
+                _owner._selectedIndex = -1;
+                _owner.Invalidate();
+            }
+        }
+
+        private int _selectedIndex = -1;
+        private bool _hovered;
+        private bool _dropdownOpen;
+        private long _lastClosedTick;
+        private ContextMenuStrip? _activeMenu;
+
+        public ItemCollection Items { get; }
+
+        public event EventHandler? SelectedIndexChanged;
+
+        public int SelectedIndex
+        {
+            get => _selectedIndex;
+            set
+            {
+                if (value >= -1 && value < Items.Count && _selectedIndex != value)
+                {
+                    _selectedIndex = value;
+                    Invalidate();
+                    SelectedIndexChanged?.Invoke(this, EventArgs.Empty);
+                }
+            }
+        }
+
+        public object? SelectedItem
+        {
+            get => _selectedIndex >= 0 && _selectedIndex < Items.Count ? Items[_selectedIndex] : null;
+            set
+            {
+                if (value == null)
+                {
+                    SelectedIndex = -1;
+                    return;
+                }
+                for (int i = 0; i < Items.Count; i++)
+                {
+                    if (Equals(Items[i], value))
+                    {
+                        SelectedIndex = i;
+                        return;
+                    }
+                }
+            }
+        }
+
+        public FluentComboBox()
+        {
+            Items = new ItemCollection(this);
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw |
+                     ControlStyles.Selectable | ControlStyles.SupportsTransparentBackColor, true);
+            Font = Windows11Theme.Body;
+            Height = 34;
+            Cursor = Cursors.Hand;
+            BackColor = Color.Transparent;
+        }
+
+        public void ApplyTheme()
+        {
+            Invalidate();
+        }
+
+        protected override void OnEnabledChanged(EventArgs e)
+        {
+            base.OnEnabledChanged(e);
+            Cursor = Enabled ? Cursors.Hand : Cursors.Default;
+            if (!Enabled)
+            {
+                _hovered = false;
+                _activeMenu?.Close();
+            }
+            Invalidate();
+        }
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            if (Enabled)
+            {
+                _hovered = true;
+                Invalidate();
+            }
+            base.OnMouseEnter(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            _hovered = false;
+            Invalidate();
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            base.OnGotFocus(e);
+            Invalidate();
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            base.OnLostFocus(e);
+            Invalidate();
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (!Enabled || e.Button != MouseButtons.Left) return;
+
+            Focus();
+
+            // Prevent immediate reopen when user clicks the box to dismiss the open popup
+            if (Environment.TickCount64 - _lastClosedTick < 180)
+                return;
+
+            ShowDropDown();
+        }
+
+        protected override bool IsInputKey(Keys keyData)
+        {
+            return keyData is Keys.Up or Keys.Down or Keys.Enter or Keys.Space || base.IsInputKey(keyData);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (!Enabled || Items.Count == 0) return;
+
+            if (e.KeyCode is Keys.Space or Keys.Enter || (e.Alt && e.KeyCode == Keys.Down))
+            {
+                ShowDropDown();
+                e.Handled = true;
+            }
+            else if (e.KeyCode == Keys.Down && _selectedIndex < Items.Count - 1)
+            {
+                SelectedIndex = _selectedIndex + 1;
+                e.Handled = true;
+            }
+            else if (e.KeyCode == Keys.Up && _selectedIndex > 0)
+            {
+                SelectedIndex = _selectedIndex - 1;
+                e.Handled = true;
+            }
+        }
+
+        private void ShowDropDown()
+        {
+            if (Items.Count == 0) return;
+
+            _activeMenu?.Dispose();
+
+            var palette = Windows11Theme.Current;
+            var menu = new ContextMenuStrip
+            {
+                Renderer = new FluentToolStripRenderer(),
+                Font = Font,
+                ShowImageMargin = false,
+                ShowCheckMargin = false,
+                AutoSize = true,
+                Padding = new Padding(2, 4, 2, 4),
+                BackColor = palette.CardBackground,
+                ForeColor = palette.TextPrimary
+            };
+
+            int desiredWidth = Width;
+            int itemHeight = Math.Max(30, TextRenderer.MeasureText("Ag", Font).Height + 12);
+
+            for (int i = 0; i < Items.Count; i++)
+            {
+                int idx = i;
+                string text = Items[i]?.ToString() ?? string.Empty;
+                int measured = TextRenderer.MeasureText(text, Font).Width + 36;
+                if (measured > desiredWidth) desiredWidth = measured;
+            }
+
+            // Keep popup width aligned with the box unless items need extra room (capped cleanly)
+            int maxMenuWidth = Math.Max(Width, (int)(Width * 1.45));
+            desiredWidth = Math.Min(desiredWidth, maxMenuWidth);
+
+            for (int i = 0; i < Items.Count; i++)
+            {
+                int idx = i;
+                string text = Items[i]?.ToString() ?? string.Empty;
+                var mi = new ToolStripMenuItem(text)
+                {
+                    AutoSize = false,
+                    Size = new Size(desiredWidth - 4, itemHeight),
+                    Checked = idx == _selectedIndex,
+                    TextAlign = ContentAlignment.MiddleLeft,
+                    Padding = new Padding(8, 0, 8, 0)
+                };
+                mi.Click += (_, _) => SelectedIndex = idx;
+                menu.Items.Add(mi);
+            }
+
+            menu.Closed += (_, _) =>
+            {
+                _dropdownOpen = false;
+                _lastClosedTick = Environment.TickCount64;
+                Invalidate();
+            };
+
+            _activeMenu = menu;
+            _dropdownOpen = true;
+            Invalidate();
+
+            menu.Show(this, new Point(0, Height + 2));
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _activeMenu?.Dispose();
+                _activeMenu = null;
+            }
+            base.Dispose(disposing);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs pevent)
+        {
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(FluentButton.ResolveParentSurfaceColor(this));
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+            var palette = Windows11Theme.Current;
+            Color fill = !Enabled
+                ? palette.CardBackgroundSecondary
+                : _dropdownOpen
+                    ? palette.ControlFillPressed
+                    : _hovered
+                        ? palette.ControlFillHover
+                        : palette.InputBackground;
+
+            Color border = (_dropdownOpen || Focused) && Enabled
+                ? palette.Accent
+                : palette.InputBorder;
+
+            var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+            using var path = Windows11Theme.CreateRoundedRectPath(rect, 5f);
+            using var fillBrush = new SolidBrush(fill);
+            using var borderPen = new Pen(border, 1f);
+
+            g.FillPath(fillBrush, path);
+            g.DrawPath(borderPen, path);
+
+            // Subtle bottom edge matching FluentTextBox
+            if ((_dropdownOpen || Focused) && Enabled)
+            {
+                using var accentPen = new Pen(palette.Accent, 2f);
+                g.DrawLine(accentPen, 4f, Height - 1.5f, Width - 4f, Height - 1.5f);
+            }
+
+            // Selected item text
+            int chevronArea = 30;
+            string displayText = SelectedItem?.ToString() ?? string.Empty;
+            var textRect = new Rectangle(10, 0, Math.Max(10, Width - 10 - chevronArea), Height);
+            TextRenderer.DrawText(
+                g,
+                displayText,
+                Font,
+                textRect,
+                Enabled ? palette.TextPrimary : palette.TextDisabled,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix
+            );
+
+            // Crisp Windows 11 chevron
+            float cx = Width - (chevronArea / 2f);
+            float cy = Height / 2f;
+            float halfW = 4f;
+            float halfH = 2.2f;
+            using var chevronPen = new Pen(Enabled ? palette.TextSecondary : palette.TextDisabled, 1.5f)
+            {
+                StartCap = LineCap.Round,
+                EndCap = LineCap.Round,
+                LineJoin = LineJoin.Round
+            };
+
+            if (_dropdownOpen)
+            {
+                g.DrawLines(chevronPen, new[]
+                {
+                    new PointF(cx - halfW, cy + halfH),
+                    new PointF(cx, cy - halfH),
+                    new PointF(cx + halfW, cy + halfH)
+                });
+            }
+            else
+            {
+                g.DrawLines(chevronPen, new[]
+                {
+                    new PointF(cx - halfW, cy - halfH),
+                    new PointF(cx, cy + halfH),
+                    new PointF(cx + halfW, cy - halfH)
+                });
+            }
         }
     }
 }

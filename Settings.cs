@@ -35,7 +35,7 @@ namespace VeriHash
             new("SHA1", "SHA-1  —  Legacy (160-bit, compatibility only)")
         };
 
-        private ComboBox _cmbHashType = null!;
+        private FluentComboBox _cmbHashType = null!;
         private FluentSegmentedControl _segOutputFormat = null!;
         private FluentSegmentedControl _segMonitoringMode = null!;
         private FluentSegmentedControl _segHashFrequency = null!;
@@ -260,11 +260,10 @@ namespace VeriHash
 
             int segHeight = Math.Max(DpiScale(36), TextRenderer.MeasureText("Ag", Windows11Theme.BodyStrong).Height + DpiScale(16));
 
-            _cmbHashType = new ComboBox
+            _cmbHashType = new FluentComboBox
             {
-                DropDownStyle = ComboBoxStyle.DropDownList,
-                FlatStyle = FlatStyle.Flat,
                 Font = Windows11Theme.Body,
+                Height = segHeight,
                 Dock = DockStyle.Fill,
                 Margin = new Padding(0, DpiScale(4), 0, DpiScale(4))
             };
@@ -686,8 +685,7 @@ namespace VeriHash
             _txtHashOutputFile.ApplyTheme();
             _txtLogfile.ApplyTheme();
             _txtExcludePatterns.ApplyTheme();
-            _cmbHashType.BackColor = palette.InputBackground;
-            _cmbHashType.ForeColor = palette.TextPrimary;
+            _cmbHashType.ApplyTheme();
         }
 
         private void bSelectDir_Click(object? sender, EventArgs e)
