@@ -14,7 +14,7 @@
 
 ## Overview
 
-**VeriHash** is a native Windows 11 desktop File Integrity Monitoring (FIM) application built with C# and .NET 8. It protects directories against unauthorized or unexpected changes by computing cryptographic hashes (`SHA-1`, `SHA-256`, or `SHA-512`), maintaining persistent baselines across restarts, detecting **added**, **modified**, and **deleted** files, exporting atomic snapshots, and sending instant Windows tray notifications and HTTP JSON webhook alerts.
+**VeriHash** is a native Windows 11 desktop File Integrity Monitoring (FIM) application built with C# and .NET 8. It protects directories against unauthorized or unexpected changes by computing cryptographic hashes (`SHA-1`, `SHA-256`, or `SHA-512`), maintaining persistent baselines across restarts, detecting **added**, **modified**, **renamed**, and **deleted** files, exporting atomic snapshots, and dispatching alerts via **Windows 11 Desktop Notifications**, **HTTP JSON Webhooks**, and **gRPC (HTTP/2 + Protobuf)**.
 
 It also includes a built-in **Verify File** checksum tool for quickly hashing and validating individual files via drag-and-drop.
 
@@ -25,7 +25,7 @@ It also includes a built-in **Verify File** checksum tool for quickly hashing an
 ### Cryptographic Monitoring & Persistent Baselines
 - **Multi-Algorithm Support:** Hash files with **SHA-1**, **SHA-256**, or **SHA-512** in a single streaming pass with retry handling for transiently locked files (`FileShare.ReadWrite`).
 - **Persistent Baseline Across Restarts:** Automatically reloads the previous hash snapshot (`JSON`, `CSV`, or `Plaintext`) on launch so changes made while VeriHash was closed or during a reboot are caught on the next scan.
-- **Granular Change Detection:** Separately tracks and color-codes **added**, **modified**, **renamed** (matched by identical cryptographic hash), and **deleted** files using relative paths.
+- **Granular Change Detection:** Separately tracks and color-codes **added**, **modified**, **renamed** (1-to-1 matched by identical cryptographic hash), and **deleted** files using relative paths.
 - **Recursive Subfolder Scanning:** Optionally monitor nested subdirectories with automatic path validation that prevents placing the hash snapshot or log file inside the monitored directory tree.
 - **Wildcard Exclusion Filters:** Ignore noisy temporary or metadata files and folders (e.g., `*.tmp, ~$*, Thumbs.db, desktop.ini, .git, node_modules`).
 
@@ -34,18 +34,19 @@ It also includes a built-in **Verify File** checksum tool for quickly hashing an
 - **Real-Time Watch:** Uses a debounced Windows `FileSystemWatcher` (1.5s settle window) for near-instant change alerts with minimal idle CPU and disk usage — ideal for local NTFS folders.
 - **On-Demand Scanning:** Trigger an immediate check anytime via **Scan Now** (`F5`) from the main dashboard or system tray menu.
 
+### Multi-Channel Alerts (Desktop, Webhooks & gRPC)
+- **Windows 11 Desktop Notifications:** Non-focus-stealing Fluent toast alerts when minimized or running in the system tray, showing change counts, affected filenames, and quick **Open VeriHash** / **Dismiss** actions, plus a built-in **Test Desktop Notification** button.
+- **HTTP JSON Webhooks:** Delivers HTTP/HTTPS `POST` JSON alerts with built-in **Payload Presets** (**Default**, **PagerDuty Change Event v2**, **Microsoft Teams Adaptive Card**, **Slack**, **Discord**, and **Splunk HEC / SIEM**), JSON-safe template tokens, a **Test Webhook** validator, and a live response viewer.
+- **gRPC Alerts (HTTP/2 + Protobuf):** Sends strongly-typed `FileAlertRequest` Protobuf v3 messages over native .NET 8 HTTP/2 (`https://` h2 or `http://` h2c) with zero third-party gRPC dependencies, editable Service/Method fields, optional `Authorization: Bearer` metadata, an in-app beginner guide, live **View / Export Schema...** `.proto` exporter, and a built-in **Test gRPC** validator.
+
 ### Single-File Checksum Verifier (`Verify File`)
 - **Drag & Drop or Browse:** Drop any file onto the **Verify File** dialog to compute **SHA-1, SHA-256, and SHA-512** simultaneously in one streaming read pass.
 - **Instant Checksum Matching:** Paste an expected hash to get live **Verified Match** (with auto-detected algorithm) or **Mismatch** feedback, plus one-click **Copy** buttons for each checksum.
 
-### Alerts, Startup & Reporting
-- **Windows System Tray & Startup:** Supports **Start with Windows** (launches minimized via `--minimized`), **Auto-start Monitoring**, **Minimize to Tray**, **Close to Tray**, and non-focus-stealing Windows 11 desktop toast alerts (with a built-in **Test Desktop Notification** button).
-- **HTTP JSON Webhooks:** Delivers HTTP/HTTPS `POST` JSON alerts using customizable `{timestamp}` and `{files}` payload templates, with a built-in **Test Webhook** validator and live response viewer.
-- **gRPC Alerts (HTTP/2 + Protobuf):** Sends strongly-typed `FileAlertRequest` Protobuf messages over native HTTP/2 (`https://` h2 or `http://` h2c) with optional `Authorization: Bearer` metadata and a built-in **Test gRPC** validator. See [Protos/verihash_alerts.proto](Protos/verihash_alerts.proto).
+### Startup, System Tray & Modern Windows 11 Fluent UI
+- **Windows System Tray & Startup:** Supports **Start with Windows** (launches minimized via `--minimized`), **Auto-start Monitoring**, **Minimize to Tray**, **Close to Tray**, persistent tray icon when tray mode is enabled, and clean **Exit** (`Ctrl+Q` or top bar / tray menu) with confirmation while monitoring.
 - **Atomic Snapshots & Session Reports:** Writes hash snapshots atomically in **JSON**, **CSV**, or **Plaintext**, maintains a persistent timestamped log file, and supports one-click **Export Report** from the live activity console.
-
-### Modern Windows 11 Fluent UI
-- Native Windows 11 rounded corners and DWM title bar chrome (`dwmapi.dll`), automatic **Light/Dark** system theme detection with manual toggle, high-DPI (`PerMonitorV2`) responsive layouts, and custom WinUI 3–styled controls.
+- **Windows 11 Fluent Design:** Native rounded corners and DWM title bar chrome (`dwmapi.dll`), **System / Light / Dark** theme selector in Settings, high-DPI (`PerMonitorV2`) responsive layouts, and custom WinUI 3–styled controls.
 
 ---
 
@@ -96,15 +97,40 @@ Or open `VeriHash.sln` in **Visual Studio 2022+** and press **F5**.
   - **App Theme:** Choose **System**, **Light**, or **Dark** (live-previewed and persisted across restarts).
   - **Start with Windows:** Registers/removes VeriHash in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` with `--minimized`.
   - **Auto-start Monitoring:** Starts monitoring immediately upon launch when configuration is complete.
-  - **Minimize to Tray / Close to Tray:** Keep VeriHash running quietly in the notification area.
+  - **Minimize to Tray / Close to Tray:** Keep VeriHash running quietly in the notification area. When either option is enabled, the system tray icon stays visible for quick access.
 
 Click **OK** to validate and persist all changes.
 
-### 2. Notifications, Webhooks & gRPC (`Notifications`)
-- **Enable Notifications:** Turns all notification channels on or off.
-- **Desktop Notifications:** Toggle Windows 11 desktop popup alerts when minimized or in the system tray, and click **Test Desktop Notification** to preview an alert immediately.
-- **Webhook Alerts:** Toggle webhooks, enter a valid `http://` or `https://` endpoint URL, pick a built-in **Payload Preset** (**Default**, **PagerDuty Change Event v2**, **Microsoft Teams Adaptive Card**, **Slack**, **Discord**, or **Splunk HEC / SIEM**) or customize the JSON template (`{timestamp}`, `{directory}`, `{summary}`, `{files}`), and click **Test Webhook** to verify connectivity.
-- **gRPC Alerts (HTTP/2 + Protobuf):** Toggle gRPC alerts, enter your gRPC server endpoint (`https://host:5001` or `http://localhost:5000` for cleartext h2c), service method path (default `/verihash.v1.AlertService/SendFileAlert`), and optional Bearer token, then click **Test gRPC** to send a sample `FileAlertRequest` and inspect `grpc-status` and the decoded `FileAlertResponse`.
+---
+
+### 2. Notifications (`Notifications`)
+
+Toggle **Enable Notifications** at the top of the **Notifications** dialog to enable or disable all notification channels at once. Desktop, Webhook, and gRPC channels can be used individually or together — when file changes occur, all enabled channels are dispatched concurrently.
+
+#### Desktop Notifications
+- Toggle **Desktop Notifications** on to display a Windows 11 Fluent alert toast whenever file changes are detected while VeriHash is minimized or hidden in the system tray.
+- Click **Test Desktop Notification** to preview how an alert looks immediately.
+
+#### Webhook Alerts (HTTP / HTTPS JSON)
+- Toggle **Webhook Alerts** on and enter a valid `http://` or `https://` endpoint URL.
+- Choose a template from the **Payload Preset** dropdown to automatically populate the **JSON Payload Template**:
+  - **Default (Generic JSON)** — standard VeriHash event JSON
+  - **PagerDuty (Change Event v2)** — ready for `https://events.pagerduty.com/v2/change/enqueue` (replace `YOUR_PAGERDUTY_ROUTING_KEY`)
+  - **Microsoft Teams (Adaptive Card)** — Adaptive Card 1.4 message payload for Teams Workflows / Incoming Webhooks
+  - **Slack (Incoming Webhook)** — Block Kit header, summary, and metadata layout
+  - **Discord (Webhook Embed)** — formatted embed card with directory, summary, and timestamp
+  - **Splunk HEC / SIEM Event** — Splunk HTTP Event Collector JSON envelope (`sourcetype: "verihash:fim"`)
+- Click **Test Webhook** to send a sample payload and inspect the HTTP status code and response body.
+
+> **Tip — Free Webhook Testing:** You can test VeriHash webhooks for free without setting up your own server by visiting **[https://webhook.site/](https://webhook.site/)**. Copy the unique URL it generates, paste it into **Webhook URL** in VeriHash, pick a **Payload Preset**, and click **Test Webhook** — the full JSON request headers and body will appear live in your browser.
+
+**Supported Template Tokens:**
+| Token | Description |
+| :--- | :--- |
+| `{timestamp}` | ISO-8601 UTC timestamp of the alert (JSON-escaped) |
+| `{directory}` | Monitored directory path (JSON-escaped for Windows backslashes) |
+| `{summary}` | Human-readable summary of change counts (JSON-escaped) |
+| `{files}` | Raw JSON object containing `added`, `changed`, `renamed`, and `deleted` arrays |
 
 **Default Webhook Payload Template:**
 ```json
@@ -117,12 +143,85 @@ Click **OK** to validate and persist all changes.
 When changes are detected, `{files}` expands to:
 ```json
 {
-  "added": ["new-report.docx"],
-  "changed": ["config/app.json"],
-  "renamed": [{ "from": "draft.txt", "to": "final.txt" }],
-  "deleted": ["old-backup.zip"]
+  "timestamp": "2026-01-15T14:30:00.0000000Z",
+  "files": {
+    "added": ["new-report.docx"],
+    "changed": ["config/app.json"],
+    "renamed": [{ "from": "draft.txt", "to": "final.txt" }],
+    "deleted": ["old-backup.zip"]
+  }
 }
 ```
+
+---
+
+#### gRPC Alerts (HTTP/2 + Protobuf)
+
+VeriHash includes a built-in, zero-dependency .NET 8 **gRPC** alert client (`GrpcAlertClient.cs`) that sends structured **Protocol Buffers (proto3)** messages over **HTTP/2**. This is ideal for integrating VeriHash with internal security collectors, SIEM ingestion microservices, SOC pipelines, or custom Go / .NET / Python / Rust alert receivers where low-overhead, strongly-typed RPC calls are preferred over JSON webhooks.
+
+> **New to gRPC?** Click the circular **`i`** info button next to the **gRPC Alerts** toggle inside VeriHash's **Notifications** dialog for an in-app step-by-step configuration guide.
+
+**Configuring gRPC Alerts in VeriHash:**
+1. Open **Notifications** and enable both **Enable Notifications** and **gRPC Alerts**.
+2. **gRPC Server Endpoint:** Enter your gRPC server base URL:
+   - `https://alerts.example.com:5001` — encrypted TLS over HTTP/2 (`h2`, recommended for production)
+   - `http://localhost:5000` — unencrypted cleartext HTTP/2 (`h2c`, convenient for local development/testing)
+   - The **Test gRPC** button stays disabled until a valid `http://` or `https://` endpoint URL is entered.
+3. **Package & Service Name** (default: `verihash.v1.AlertService`) and **RPC Method Name** (default: `SendFileAlert`):
+   - Customize these directly in the UI if your receiver uses a different Protobuf package, service, or method name (combined automatically into `/<Package.Service>/<Method>`).
+4. **Bearer Token (Optional):** If your server requires authentication, enter a token here — VeriHash sends it as `Authorization: Bearer <token>` in HTTP/2 gRPC metadata.
+5. **View / Export Schema...:** Click this button in the gRPC section to inspect the live `.proto` contract reflecting your configured Package/Service/Method names, copy it to the clipboard, or save it as a `.proto` file to generate server stubs in any gRPC-supported language.
+6. **Test gRPC:** Sends a sample `FileAlertRequest` with `is_test = true` and displays the returned `grpc-status`, `grpc-message`, and decoded `FileAlertResponse` (`accepted` and `message`) right in the response viewer.
+
+**gRPC Protobuf Contract ([Protos/verihash_alerts.proto](Protos/verihash_alerts.proto)):**
+```protobuf
+syntax = "proto3";
+
+package verihash.v1;
+
+option csharp_namespace = "VeriHash.Grpc.V1";
+
+service AlertService {
+  rpc SendFileAlert (FileAlertRequest) returns (FileAlertResponse);
+}
+
+message RenamedFileEntry {
+  string from = 1;
+  string to = 2;
+}
+
+message FileAlertRequest {
+  string timestamp = 1;
+  string directory = 2;
+  string algorithm = 3;
+  string alert_type = 4;
+  repeated string added = 5;
+  repeated string modified = 6;
+  repeated RenamedFileEntry renamed = 7;
+  repeated string deleted = 8;
+  bool is_test = 9;
+}
+
+message FileAlertResponse {
+  bool accepted = 1;
+  string message = 2;
+}
+```
+
+**`FileAlertRequest` Field Reference:**
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `timestamp` | `string` | ISO-8601 UTC timestamp (`O` format) |
+| `directory` | `string` | Monitored directory path |
+| `algorithm` | `string` | Hash algorithm used (`SHA1`, `SHA256`, or `SHA512`) |
+| `alert_type` | `string` | Event type (e.g. `file_integrity_alert` or `test`) |
+| `added` | `repeated string` | Relative paths of newly added files |
+| `modified` | `repeated string` | Relative paths of files whose hash changed |
+| `renamed` | `repeated RenamedFileEntry` | `from` / `to` relative path pairs matched by identical hash |
+| `deleted` | `repeated string` | Relative paths of removed files |
+| `is_test` | `bool` | `true` when triggered by the **Test gRPC** button; `false` for real alerts |
+
+---
 
 ### 3. Single-File Verification (`Verify File`)
 - Click **Verify File** in the top command bar.
@@ -191,11 +290,11 @@ subdir\config.json: a69f73cca23a9ac5c8b567dc185a756e...
 VeriHash/
 ├── Form1.cs                    # Main dashboard, scheduler, FileSystemWatcher, tray & report export
 ├── Settings.cs                 # Locations, exclusions, hashing, real-time watch & startup settings
-├── NotificationSettings.cs     # Notifications & webhook configuration/testing dialog
+├── NotificationSettings.cs     # Desktop, Webhook (with presets) & gRPC configuration/testing dialog
 ├── VerifyFileDialog.cs         # Drag-and-drop single-file SHA-1/256/512 checksum verifier
 ├── AboutBox.cs                 # Theme-aware WebView2 About dialog
 ├── SplashScreen.cs             # Startup splash card
-├── GenerateHash.cs             # Single-pass scanner, baseline loader, exclusions & atomic writer
+├── GenerateHash.cs             # Single-pass scanner, baseline loader, rename/diff engine & atomic writer
 ├── GrpcAlertClient.cs          # Native .NET 8 HTTP/2 + Protobuf v3 gRPC alert client
 ├── Globals.cs                  # Persisted settings, Windows startup helper, logging & alert dispatch
 ├── Program.cs                  # Entry point with PerMonitorV2 DPI & --minimized support
