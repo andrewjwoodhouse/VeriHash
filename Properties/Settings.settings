@@ -44,5 +44,14 @@
     <Setting Name="themeMode" Type="System.String" Scope="User">
       <Value Profile="(Default)">System</Value>
     </Setting>
+    <Setting Name="excludePatterns" Type="System.String" Scope="User">
+      <Value Profile="(Default)">*.tmp, ~$*, Thumbs.db, desktop.ini</Value>
+    </Setting>
+    <Setting Name="enableRealtimeWatch" Type="System.Boolean" Scope="User">
+      <Value Profile="(Default)">False</Value>
+    </Setting>
+    <Setting Name="autoStartMonitoring" Type="System.Boolean" Scope="User">
+      <Value Profile="(Default)">False</Value>
+    </Setting>
   </Settings>
 </SettingsFile>

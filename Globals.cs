@@ -9,6 +9,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Win32;
 using VeriHash.UI;
 
 namespace VeriHash
@@ -30,6 +31,10 @@ namespace VeriHash
         public static bool minimizeToTray = true;
         public static bool closeToTray = true;
         public static bool includeSubdirectories = false;
+        public static string excludePatterns = "*.tmp, ~$*, Thumbs.db, desktop.ini";
+        public static bool enableRealtimeWatch = false;
+        public static bool autoStartMonitoring = false;
+        public static bool startMinimizedArg = false;
 
         public static List<string> AddedFiles { get; set; } = new();
         public static List<string> DeletedFiles { get; set; } = new();
@@ -64,6 +69,9 @@ namespace VeriHash
             minimizeToTray = Properties.Settings.Default.minimizeToTray;
             closeToTray = Properties.Settings.Default.closeToTray;
             includeSubdirectories = Properties.Settings.Default.includeSubdirectories;
+            excludePatterns = Properties.Settings.Default.excludePatterns ?? string.Empty;
+            enableRealtimeWatch = Properties.Settings.Default.enableRealtimeWatch;
+            autoStartMonitoring = Properties.Settings.Default.autoStartMonitoring;
 
             if (Enum.TryParse<AppThemeMode>(Properties.Settings.Default.themeMode, true, out var savedTheme))
                 Windows11Theme.Mode = savedTheme;
@@ -83,8 +91,52 @@ namespace VeriHash
             Properties.Settings.Default.minimizeToTray = minimizeToTray;
             Properties.Settings.Default.closeToTray = closeToTray;
             Properties.Settings.Default.includeSubdirectories = includeSubdirectories;
+            Properties.Settings.Default.excludePatterns = excludePatterns;
+            Properties.Settings.Default.enableRealtimeWatch = enableRealtimeWatch;
+            Properties.Settings.Default.autoStartMonitoring = autoStartMonitoring;
             Properties.Settings.Default.themeMode = Windows11Theme.Mode.ToString();
             Properties.Settings.Default.Save();
+        }
+
+        private const string StartupRunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+        public static bool IsRunAtWindowsStartupEnabled()
+        {
+            try
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(StartupRunKeyPath, false);
+                return key?.GetValue(APP_NAME) is string val && !string.IsNullOrWhiteSpace(val);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static bool SetRunAtWindowsStartup(bool enabled)
+        {
+            try
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(StartupRunKeyPath, true);
+                if (key == null) return false;
+
+                if (enabled)
+                {
+                    string? exePath = Environment.ProcessPath;
+                    if (string.IsNullOrWhiteSpace(exePath)) return false;
+                    key.SetValue(APP_NAME, $"\"{exePath}\" --minimized");
+                }
+                else
+                {
+                    key.DeleteValue(APP_NAME, throwOnMissingValue: false);
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log($"Failed to update Windows startup setting: {ex.Message}");
+                return false;
+            }
         }
 
         private static readonly object logLock = new();

@@ -190,5 +190,41 @@ namespace VeriHash.Properties {
                 this["themeMode"] = value;
             }
         }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("*.tmp, ~$*, Thumbs.db, desktop.ini")]
+        public string excludePatterns {
+            get {
+                return ((string)(this["excludePatterns"]));
+            }
+            set {
+                this["excludePatterns"] = value;
+            }
+        }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("False")]
+        public bool enableRealtimeWatch {
+            get {
+                return ((bool)(this["enableRealtimeWatch"]));
+            }
+            set {
+                this["enableRealtimeWatch"] = value;
+            }
+        }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("False")]
+        public bool autoStartMonitoring {
+            get {
+                return ((bool)(this["autoStartMonitoring"]));
+            }
+            set {
+                this["autoStartMonitoring"] = value;
+            }
+        }
     }
 }

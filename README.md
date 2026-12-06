@@ -23,14 +23,19 @@
 - **Cryptographic Integrity Hashing**
   - Supports **SHA-1**, **SHA-256**, and **SHA-512** algorithms.
   - Single-pass hashing with retry handling for transiently locked files and proper stream sharing (`FileShare.ReadWrite`).
-  - Optional **recursive subfolder monitoring** using relative file paths.
-- **Accurate Change Detection**
-  - Captures an initial baseline on first scan, then separately detects and reports **added**, **modified**, and **deleted** files.
-  - Thread-safe scheduled scanning (`10 sec`, `10 min`, `12 hrs`, or `24 hrs`) with live next-scan countdown and on-demand **Scan Now** (`F5`).
-- **Flexible Hash Snapshots & Persistent Logging**
+  - Optional **recursive subfolder monitoring** using relative file paths and customizable **wildcard exclusion filters** (e.g., `*.tmp, ~$*, Thumbs.db, .git`).
+- **Accurate & Persistent Change Detection**
+  - Automatically restores your previous baseline from the existing hash snapshot on startup so changes made while VeriHash was closed are detected immediately.
+  - Separately detects and reports **added**, **modified**, and **deleted** files.
+  - Supports **scheduled scanning** (`10 sec`, `10 min`, `12 hrs`, or `24 hrs`) with live countdown, optional **Real-time Watch** (debounced `FileSystemWatcher` for instant alerts), and on-demand **Scan Now** (`F5`).
+- **Single-File Checksum Verifier (`Verify File`)**
+  - Browse or drag-and-drop any file to compute **SHA-1, SHA-256, and SHA-512** simultaneously in a single streaming pass.
+  - One-click copy buttons and instant expected-checksum comparison with automatic algorithm match detection.
+- **Flexible Hash Snapshots, Reports & Persistent Logging**
   - Exports timestamped hash snapshots atomically in **JSON**, **CSV**, or **Plaintext** formats.
-  - Maintains a persistent timestamped activity log with quick-open and clear controls.
-- **Notifications & Webhook Integrations**
+  - Maintains a persistent timestamped activity log plus one-click **Export Report** for the live session console.
+- **Notifications, Startup & Webhook Integrations**
+  - Optional **Start with Windows** (minimized to tray via `--minimized`) and **Auto-start Monitoring** on launch.
   - Native Windows **system tray balloon alerts** when minimized to the tray.
   - Customizable **HTTP/HTTPS JSON webhook** delivery using `{timestamp}` and `{files}` template tokens, plus a built-in **Test Webhook** validator with live response preview.
 - **Modern Windows 11 Fluent UI**
@@ -127,9 +132,10 @@ Or open `VeriHash.sln` in **Visual Studio 2022+** and press **F5**.
 
 ```text
 VeriHash/
-├── Form1.cs                    # Main monitoring dashboard, scheduler & system tray integration
-├── Settings.cs                 # Locations, hashing, schedule & tray preferences dialog
+├── Form1.cs                    # Main monitoring dashboard, scheduler, FileSystemWatcher & tray
+├── Settings.cs                 # Locations, exclusions, hashing, real-time watch & startup settings
 ├── NotificationSettings.cs     # Notifications & webhook configuration/testing dialog
+├── VerifyFileDialog.cs         # Drag-and-drop single-file SHA-1/256/512 checksum verifier
 ├── AboutBox.cs                 # Theme-aware WebView2 About dialog
 ├── SplashScreen.cs             # Startup splash card
 ├── GenerateHash.cs             # Single-pass directory scanner, hashing & atomic snapshot writer

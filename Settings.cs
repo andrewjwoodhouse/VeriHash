@@ -16,12 +16,16 @@ namespace VeriHash
         private FluentTextBox _txtScanDir = null!;
         private FluentTextBox _txtHashOutputFile = null!;
         private FluentTextBox _txtLogfile = null!;
+        private FluentTextBox _txtExcludePatterns = null!;
 
         private FluentSegmentedControl _segHashType = null!;
         private FluentSegmentedControl _segOutputFormat = null!;
         private FluentSegmentedControl _segHashFrequency = null!;
 
         private FluentToggleSwitch _swIncludeSubdirs = null!;
+        private FluentToggleSwitch _swRealtimeWatch = null!;
+        private FluentToggleSwitch _swRunAtStartup = null!;
+        private FluentToggleSwitch _swAutoStart = null!;
         private FluentToggleSwitch _swTrayMin = null!;
         private FluentToggleSwitch _swCloseToTray = null!;
 
@@ -178,9 +182,42 @@ namespace VeriHash
             _swIncludeSubdirs = new FluentToggleSwitch { Anchor = AnchorStyles.Right, Margin = new Padding(DpiScale(12), 0, 0, 0) };
             AddToggleRow(subdirRow, 0, "Include Subfolders", "Recursively hash and monitor files inside nested subdirectories", _swIncludeSubdirs);
 
-            pathsBody.RowCount = 3;
+            var excludePanel = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 1,
+                RowCount = 2,
+                Margin = new Padding(0, DpiScale(8), 0, 0),
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            excludePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            excludePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            excludePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            var lblExclude = CreateLabel("Exclude Patterns (comma-separated wildcards or folder names)", Windows11Theme.Caption, false);
+            lblExclude.Margin = new Padding(0, 0, 0, DpiScale(4));
+
+            int exclHeight = Math.Max(DpiScale(34), TextRenderer.MeasureText("Ag", Windows11Theme.Mono).Height + DpiScale(14));
+            _txtExcludePatterns = new FluentTextBox
+            {
+                UseMonospace = true,
+                Height = exclHeight,
+                PlaceholderText = "*.tmp, ~$*, Thumbs.db, desktop.ini, .git",
+                Dock = DockStyle.Fill,
+                Margin = Padding.Empty
+            };
+
+            excludePanel.Controls.Add(lblExclude, 0, 0);
+            excludePanel.Controls.Add(_txtExcludePatterns, 0, 1);
+
+            pathsBody.RowCount = 4;
+            pathsBody.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             pathsBody.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             pathsBody.Controls.Add(subdirRow, 0, 2);
+            pathsBody.Controls.Add(excludePanel, 0, 3);
 
             // Card 2: Hashing & Schedule
             var hashCard = CreateSectionCard("Hashing & Schedule", out var hashBody);
@@ -238,8 +275,30 @@ namespace VeriHash
 
             hashBody.Controls.Add(hashTable, 0, 1);
 
-            // Card 3: Window & System Tray
-            var trayCard = CreateSectionCard("Window & System Tray", out var trayBody);
+            var realtimeRow = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = new Padding(0, DpiScale(8), 0, 0),
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            realtimeRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            realtimeRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            realtimeRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            _swRealtimeWatch = new FluentToggleSwitch { Anchor = AnchorStyles.Right, Margin = new Padding(DpiScale(12), 0, 0, 0) };
+            AddToggleRow(realtimeRow, 0, "Real-time Watch (Instant Alerts)", "Trigger a debounced integrity check immediately when files change on disk", _swRealtimeWatch);
+
+            hashBody.RowCount = 3;
+            hashBody.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            hashBody.Controls.Add(realtimeRow, 0, 2);
+
+            // Card 3: Startup, Window & System Tray
+            var trayCard = CreateSectionCard("Startup & System Tray", out var trayBody);
             trayCard.Margin = Padding.Empty;
 
             var trayTable = new TableLayoutPanel
@@ -248,21 +307,25 @@ namespace VeriHash
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 ColumnCount = 2,
-                RowCount = 2,
+                RowCount = 4,
                 Margin = Padding.Empty,
                 Padding = Padding.Empty,
                 BackColor = Color.Transparent
             };
             trayTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             trayTable.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            trayTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            trayTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            for (int r = 0; r < 4; r++)
+                trayTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
+            _swRunAtStartup = new FluentToggleSwitch { Anchor = AnchorStyles.Right, Margin = new Padding(DpiScale(12), 0, 0, 0) };
+            _swAutoStart = new FluentToggleSwitch { Anchor = AnchorStyles.Right, Margin = new Padding(DpiScale(12), 0, 0, 0) };
             _swTrayMin = new FluentToggleSwitch { Anchor = AnchorStyles.Right, Margin = new Padding(DpiScale(12), 0, 0, 0) };
             _swCloseToTray = new FluentToggleSwitch { Anchor = AnchorStyles.Right, Margin = new Padding(DpiScale(12), 0, 0, 0) };
 
-            AddToggleRow(trayTable, 0, "Minimize to Tray", "Hide VeriHash in the notification area when minimized", _swTrayMin);
-            AddToggleRow(trayTable, 1, "Close to Tray", "Keep running in the background when the window is closed", _swCloseToTray);
+            AddToggleRow(trayTable, 0, "Start with Windows", "Launch VeriHash minimized to the tray when you sign in to Windows", _swRunAtStartup);
+            AddToggleRow(trayTable, 1, "Auto-start Monitoring", "Begin integrity monitoring automatically on launch", _swAutoStart);
+            AddToggleRow(trayTable, 2, "Minimize to Tray", "Hide VeriHash in the notification area when minimized", _swTrayMin);
+            AddToggleRow(trayTable, 3, "Close to Tray", "Keep running in the background when the window is closed", _swCloseToTray);
 
             trayBody.Controls.Add(trayTable, 0, 1);
 
@@ -467,6 +530,10 @@ namespace VeriHash
                 _segHashFrequency.SelectedValue = "600";
 
             _swIncludeSubdirs.Checked = Globals.includeSubdirectories;
+            _txtExcludePatterns.Text = Globals.excludePatterns;
+            _swRealtimeWatch.Checked = Globals.enableRealtimeWatch;
+            _swRunAtStartup.Checked = Globals.IsRunAtWindowsStartupEnabled();
+            _swAutoStart.Checked = Globals.autoStartMonitoring;
             _swTrayMin.Checked = Globals.minimizeToTray;
             _swCloseToTray.Checked = Globals.closeToTray;
         }
@@ -485,6 +552,7 @@ namespace VeriHash
             _txtScanDir.ApplyTheme();
             _txtHashOutputFile.ApplyTheme();
             _txtLogfile.ApplyTheme();
+            _txtExcludePatterns.ApplyTheme();
         }
 
         private void bSelectDir_Click(object? sender, EventArgs e)
@@ -596,9 +664,13 @@ namespace VeriHash
             Globals.hashOutputFormat = _segOutputFormat.SelectedValue ?? "JSON";
             Globals.HashFrequency = int.Parse(_segHashFrequency.SelectedValue ?? "600");
             Globals.includeSubdirectories = _swIncludeSubdirs.Checked;
+            Globals.excludePatterns = _txtExcludePatterns.Text.Trim();
+            Globals.enableRealtimeWatch = _swRealtimeWatch.Checked;
+            Globals.autoStartMonitoring = _swAutoStart.Checked;
             Globals.minimizeToTray = _swTrayMin.Checked;
             Globals.closeToTray = _swCloseToTray.Checked;
 
+            Globals.SetRunAtWindowsStartup(_swRunAtStartup.Checked);
             Globals.SaveSettings();
 
             DialogResult = DialogResult.OK;

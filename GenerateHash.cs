@@ -1,14 +1,25 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Enumeration;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace VeriHash
 {
+    public sealed class MultiHashResult
+    {
+        public string FilePath { get; init; } = string.Empty;
+        public long FileSizeBytes { get; init; }
+        public string Sha1 { get; init; } = string.Empty;
+        public string Sha256 { get; init; } = string.Empty;
+        public string Sha512 { get; init; } = string.Empty;
+    }
+
     public static class GenerateHash
     {
         private static readonly JsonSerializerOptions IndentedJsonOptions = new()
@@ -17,17 +28,68 @@ namespace VeriHash
         };
 
         /// <summary>
-        /// Computes hashes for a directory (with optional subdirectory recursion) in a single pass.
+        /// Splits a comma/semicolon-separated exclusion list into trimmed wildcard patterns.
         /// </summary>
-        public static (Dictionary<string, string> Hashes, List<string> Errors) ScanDirectory(
+        public static List<string> ParseExcludePatterns(string? rawPatterns)
+        {
+            if (string.IsNullOrWhiteSpace(rawPatterns))
+                return new List<string>();
+
+            return rawPatterns
+                .Split(new[] { ',', ';', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(p => p.Trim())
+                .Where(p => p.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        /// <summary>
+        /// Returns true if a relative path's filename or any parent folder segment matches an exclusion pattern.
+        /// </summary>
+        public static bool IsExcluded(string relativePath, IReadOnlyList<string> patterns)
+        {
+            if (patterns.Count == 0 || string.IsNullOrWhiteSpace(relativePath))
+                return false;
+
+            string fileName = Path.GetFileName(relativePath);
+            string[] segments = relativePath.Split(
+                new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
+                StringSplitOptions.RemoveEmptyEntries
+            );
+
+            foreach (var pattern in patterns)
+            {
+                if (FileSystemName.MatchesSimpleExpression(pattern, fileName, ignoreCase: true))
+                    return true;
+
+                if (FileSystemName.MatchesSimpleExpression(pattern, relativePath, ignoreCase: true))
+                    return true;
+
+                foreach (var segment in segments)
+                {
+                    if (FileSystemName.MatchesSimpleExpression(pattern, segment, ignoreCase: true))
+                        return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Computes hashes for a directory (with optional subdirectory recursion and exclusion patterns) in a single pass.
+        /// </summary>
+        public static (Dictionary<string, string> Hashes, List<string> Errors, int ExcludedCount) ScanDirectory(
             string directory,
             string hashType,
             bool includeSubdirectories,
+            string? excludePatternsRaw = null,
             CancellationToken cancellationToken = default)
         {
-            var searchOption = includeSubdirectories ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly;
             var hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var errors = new List<string>();
+            int excludedCount = 0;
+
+            var patterns = ParseExcludePatterns(excludePatternsRaw ?? Globals.excludePatterns);
 
             var enumerationOptions = new EnumerationOptions
             {
@@ -44,12 +106,19 @@ namespace VeriHash
             catch (Exception ex)
             {
                 errors.Add($"Failed to enumerate directory '{directory}': {ex.Message}");
-                return (hashes, errors);
+                return (hashes, errors, excludedCount);
             }
 
             foreach (var file in files)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+
+                string relativePath = Path.GetRelativePath(directory, file);
+                if (IsExcluded(relativePath, patterns))
+                {
+                    excludedCount++;
+                    continue;
+                }
 
                 try
                 {
@@ -60,7 +129,7 @@ namespace VeriHash
                     }
                     else
                     {
-                        errors.Add($"Skipped (locked/in use): {Path.GetRelativePath(directory, file)}");
+                        errors.Add($"Skipped (locked/in use): {relativePath}");
                     }
                 }
                 catch (OperationCanceledException)
@@ -69,12 +138,133 @@ namespace VeriHash
                 }
                 catch (Exception ex)
                 {
-                    errors.Add($"{Path.GetRelativePath(directory, file)}: {ex.Message}");
+                    errors.Add($"{relativePath}: {ex.Message}");
                     Globals.Log($"{file}: {ex.Message}");
                 }
             }
 
-            return (hashes, errors);
+            return (hashes, errors, excludedCount);
+        }
+
+        /// <summary>
+        /// Attempts to load a previous baseline from an existing JSON, CSV, or Plaintext hash snapshot file
+        /// so offline changes made while VeriHash was closed are detected on the next scan.
+        /// </summary>
+        public static Dictionary<string, string>? LoadBaselineFromSnapshot(
+            string? snapshotPath,
+            string? baseDirectory,
+            string expectedHashType)
+        {
+            if (string.IsNullOrWhiteSpace(snapshotPath) ||
+                string.IsNullOrWhiteSpace(baseDirectory) ||
+                !File.Exists(snapshotPath))
+            {
+                return null;
+            }
+
+            try
+            {
+                string content = File.ReadAllText(snapshotPath, Encoding.UTF8).Trim();
+                if (string.IsNullOrEmpty(content))
+                    return null;
+
+                string normalizedBase = Path.GetFullPath(baseDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                var loaded = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+                // JSON format
+                if (content.StartsWith('{'))
+                {
+                    using var doc = JsonDocument.Parse(content);
+                    var root = doc.RootElement;
+
+                    if (root.TryGetProperty("directory", out var dirProp) && dirProp.ValueKind == JsonValueKind.String)
+                    {
+                        string savedDir = Path.GetFullPath(dirProp.GetString() ?? string.Empty)
+                            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                        if (!string.Equals(savedDir, normalizedBase, StringComparison.OrdinalIgnoreCase))
+                            return null;
+                    }
+
+                    if (root.TryGetProperty("algorithm", out var algProp) && algProp.ValueKind == JsonValueKind.String)
+                    {
+                        if (!string.Equals(algProp.GetString(), expectedHashType, StringComparison.OrdinalIgnoreCase))
+                            return null;
+                    }
+
+                    if (root.TryGetProperty("files", out var filesProp) && filesProp.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var item in filesProp.EnumerateArray())
+                        {
+                            string? rel = item.TryGetProperty("filename", out var fn) ? fn.GetString() : null;
+                            string? hash = item.TryGetProperty("hash", out var h) ? h.GetString() : null;
+                            string? alg = item.TryGetProperty("algorithm", out var a) ? a.GetString() : expectedHashType;
+
+                            if (string.IsNullOrWhiteSpace(rel) || string.IsNullOrWhiteSpace(hash))
+                                continue;
+                            if (!string.Equals(alg, expectedHashType, StringComparison.OrdinalIgnoreCase))
+                                return null;
+
+                            string fullPath = Path.GetFullPath(Path.Combine(normalizedBase, rel));
+                            loaded[fullPath] = hash.ToLowerInvariant();
+                        }
+                    }
+
+                    return loaded.Count > 0 ? loaded : null;
+                }
+
+                // CSV format
+                string[] lines = content.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
+                if (lines.Length >= 3 && lines[0].StartsWith("Timestamp,", StringComparison.OrdinalIgnoreCase))
+                {
+                    for (int i = 2; i < lines.Length; i++)
+                    {
+                        var cols = ParseCsvLine(lines[i]);
+                        if (cols.Count < 2) continue;
+
+                        if (cols.Count >= 3 && !string.Equals(cols[2], expectedHashType, StringComparison.OrdinalIgnoreCase))
+                            return null;
+
+                        string fullPath = Path.GetFullPath(Path.Combine(normalizedBase, cols[0]));
+                        loaded[fullPath] = cols[1].ToLowerInvariant();
+                    }
+                    return loaded.Count > 0 ? loaded : null;
+                }
+
+                // Plaintext format
+                if (lines.Length >= 2 && lines[0].StartsWith("Timestamp:", StringComparison.OrdinalIgnoreCase))
+                {
+                    foreach (var line in lines.Skip(1))
+                    {
+                        if (line.StartsWith("Algorithm:", StringComparison.OrdinalIgnoreCase))
+                        {
+                            string alg = line["Algorithm:".Length..].Trim();
+                            if (!string.Equals(alg, expectedHashType, StringComparison.OrdinalIgnoreCase))
+                                return null;
+                            continue;
+                        }
+                        if (line.StartsWith("Files:", StringComparison.OrdinalIgnoreCase))
+                            continue;
+
+                        int sep = line.LastIndexOf(": ", StringComparison.Ordinal);
+                        if (sep <= 0) continue;
+
+                        string rel = line[..sep].Trim();
+                        string hash = line[(sep + 2)..].Trim();
+                        if (string.IsNullOrWhiteSpace(rel) || string.IsNullOrWhiteSpace(hash))
+                            continue;
+
+                        string fullPath = Path.GetFullPath(Path.Combine(normalizedBase, rel));
+                        loaded[fullPath] = hash.ToLowerInvariant();
+                    }
+                    return loaded.Count > 0 ? loaded : null;
+                }
+            }
+            catch (Exception ex)
+            {
+                Globals.Log($"LoadBaselineFromSnapshot skipped: {ex.Message}");
+            }
+
+            return null;
         }
 
         /// <summary>
@@ -155,8 +345,46 @@ namespace VeriHash
             string outputFormat,
             DateTime timestamp)
         {
-            var (hashes, _) = ScanDirectory(directory, hashType, Globals.includeSubdirectories);
+            var (hashes, _, _) = ScanDirectory(directory, hashType, Globals.includeSubdirectories, Globals.excludePatterns);
             WriteHashesWithTimestamp(hashes, directory, outputFilename, hashType, outputFormat, timestamp);
+        }
+
+        /// <summary>
+        /// Computes SHA-1, SHA-256, and SHA-512 simultaneously in a single streaming read pass.
+        /// </summary>
+        public static async Task<MultiHashResult> ComputeAllHashesAsync(string filePath, CancellationToken cancellationToken = default)
+        {
+            var fileInfo = new FileInfo(filePath);
+            using var sha1 = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
+            using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            using var sha512 = IncrementalHash.CreateHash(HashAlgorithmName.SHA512);
+
+            await using var stream = new FileStream(
+                filePath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete,
+                bufferSize: 81920,
+                useAsync: true
+            );
+
+            byte[] buffer = new byte[81920];
+            int bytesRead;
+            while ((bytesRead = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken).ConfigureAwait(false)) > 0)
+            {
+                sha1.AppendData(buffer, 0, bytesRead);
+                sha256.AppendData(buffer, 0, bytesRead);
+                sha512.AppendData(buffer, 0, bytesRead);
+            }
+
+            return new MultiHashResult
+            {
+                FilePath = filePath,
+                FileSizeBytes = fileInfo.Length,
+                Sha1 = Convert.ToHexString(sha1.GetHashAndReset()).ToLowerInvariant(),
+                Sha256 = Convert.ToHexString(sha256.GetHashAndReset()).ToLowerInvariant(),
+                Sha512 = Convert.ToHexString(sha512.GetHashAndReset()).ToLowerInvariant()
+            };
         }
 
         /// <summary>
@@ -218,6 +446,53 @@ namespace VeriHash
             if (value.Contains(',') || value.Contains('"') || value.Contains('\n') || value.Contains('\r'))
                 return "\"" + value.Replace("\"", "\"\"") + "\"";
             return value;
+        }
+
+        private static List<string> ParseCsvLine(string line)
+        {
+            var result = new List<string>();
+            var current = new StringBuilder();
+            bool inQuotes = false;
+
+            for (int i = 0; i < line.Length; i++)
+            {
+                char c = line[i];
+                if (inQuotes)
+                {
+                    if (c == '"' && i + 1 < line.Length && line[i + 1] == '"')
+                    {
+                        current.Append('"');
+                        i++;
+                    }
+                    else if (c == '"')
+                    {
+                        inQuotes = false;
+                    }
+                    else
+                    {
+                        current.Append(c);
+                    }
+                }
+                else
+                {
+                    if (c == '"')
+                    {
+                        inQuotes = true;
+                    }
+                    else if (c == ',')
+                    {
+                        result.Add(current.ToString());
+                        current.Clear();
+                    }
+                    else
+                    {
+                        current.Append(c);
+                    }
+                }
+            }
+
+            result.Add(current.ToString());
+            return result;
         }
 
         private sealed class HashResult

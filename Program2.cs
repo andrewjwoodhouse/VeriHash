@@ -27,10 +27,11 @@ namespace VeriHash
             string outputFile = Globals.hashOutputFilename;
 
             var previousHashes = Globals.LoadPreviousHashes(outputFile);
-            var (currentHashes, _) = GenerateHash.ScanDirectory(
+            var (currentHashes, _, _) = GenerateHash.ScanDirectory(
                 directory,
                 Globals.HASHTYPE,
                 Globals.includeSubdirectories,
+                Globals.excludePatterns,
                 cancellationToken
             );
 
