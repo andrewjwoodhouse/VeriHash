@@ -24,6 +24,10 @@ message FileAlertRequest {
   repeated RenamedFileEntry renamed = 7;
   repeated string deleted = 8;
   bool is_test = 9;
+  string batch_id = 10;
+  int32 batch_index = 11;
+  int32 batch_total = 12;
+  int32 total_changes = 13;
 }
 
 message FileAlertResponse {

@@ -22,7 +22,32 @@ namespace VeriHash
         private FluentToggleSwitch _swWebhook = null!;
         private FluentTextBox _txtWebhookURL = null!;
         private ComboBox _cbWebhookPreset = null!;
+        private ComboBox _cbWebhookMaxFiles = null!;
         private FluentTextBox _txtWebhookJSON = null!;
+
+        private sealed record IntChoiceOption(int Value, string Display)
+        {
+            public override string ToString() => Display;
+        }
+
+        private static readonly IntChoiceOption[] WebhookMaxFileOptions =
+        {
+            new(25, "25 files (Compact — best for Discord / Slack / Teams)"),
+            new(50, "50 files (Recommended — safe default)"),
+            new(100, "100 files"),
+            new(250, "250 files"),
+            new(500, "500 files (SIEM / custom webhooks)"),
+            new(0, "Unlimited (Send all files — may exceed chat limits)")
+        };
+
+        private static readonly IntChoiceOption[] GrpcBatchSizeOptions =
+        {
+            new(250, "250 files per batch"),
+            new(500, "500 files per batch (Recommended)"),
+            new(1000, "1,000 files per batch"),
+            new(2500, "2,500 files per batch"),
+            new(0, "No batching (Send all files in a single RPC)")
+        };
         private FluentTextBox _txtWebhookResponse = null!;
         private FluentButton _bTestWebhook = null!;
         private FluentBadge _badgeTestStatus = null!;
@@ -123,6 +148,7 @@ namespace VeriHash
         private FluentTextBox _txtGrpcServiceName = null!;
         private FluentTextBox _txtGrpcMethodName = null!;
         private FluentTextBox _txtGrpcAuthToken = null!;
+        private ComboBox _cbGrpcBatchSize = null!;
         private FluentTextBox _txtGrpcResponse = null!;
         private FluentButton _bTestGrpc = null!;
         private FluentButton _bViewProto = null!;
@@ -351,7 +377,7 @@ namespace VeriHash
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 ColumnCount = 1,
-                RowCount = 9,
+                RowCount = 10,
                 Margin = Padding.Empty,
                 Padding = Padding.Empty,
                 BackColor = Color.Transparent
@@ -361,11 +387,12 @@ namespace VeriHash
             webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));               // 1: URL label
             webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));               // 2: URL input
             webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));               // 3: Preset picker row
-            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));               // 4: Payload label
-            webhookLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, DpiScale(124))); // 5: Payload input
-            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));               // 6: Test action row
-            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));               // 7: Response label
-            webhookLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, DpiScale(74))); // 8: Response output
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));               // 4: Max files cap row
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));               // 5: Payload label
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, DpiScale(124))); // 6: Payload input
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));               // 7: Test action row
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));               // 8: Response label
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, DpiScale(74))); // 9: Response output
 
             var webhookHeader = CreateToggleHeaderRow(
                 "Webhook Alerts",
@@ -445,6 +472,44 @@ namespace VeriHash
             presetRow.Controls.Add(_cbWebhookPreset, 1, 0);
             webhookLayout.Controls.Add(presetRow, 0, 3);
 
+            // Row 4: Max files cap dropdown to prevent oversized webhook payloads
+            var maxFilesRow = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = new Padding(0, 0, 0, DpiScale(8)),
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            maxFilesRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            maxFilesRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            maxFilesRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            var lblMaxFiles = CreateLabel("Max Files in Payload", Windows11Theme.CaptionStrong, true);
+            lblMaxFiles.Anchor = AnchorStyles.Left;
+            lblMaxFiles.Margin = new Padding(0, DpiScale(4), DpiScale(12), DpiScale(4));
+
+            _cbWebhookMaxFiles = new ComboBox
+            {
+                Dock = DockStyle.Fill,
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                FlatStyle = FlatStyle.Flat,
+                Font = Windows11Theme.Body,
+                Margin = Padding.Empty
+            };
+            _cbWebhookMaxFiles.Items.AddRange(WebhookMaxFileOptions);
+            _toolTip.SetToolTip(
+                _cbWebhookMaxFiles,
+                "Limits how many filenames are included in {files} during large change bursts. {summary} is always capped under 900 characters for Discord, PagerDuty, Slack, and Teams compatibility."
+            );
+
+            maxFilesRow.Controls.Add(lblMaxFiles, 0, 0);
+            maxFilesRow.Controls.Add(_cbWebhookMaxFiles, 1, 0);
+            webhookLayout.Controls.Add(maxFilesRow, 0, 4);
+
             var payloadHeader = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
@@ -467,7 +532,7 @@ namespace VeriHash
 
             payloadHeader.Controls.Add(lblPayload, 0, 0);
             payloadHeader.Controls.Add(lblTokens, 1, 0);
-            webhookLayout.Controls.Add(payloadHeader, 0, 4);
+            webhookLayout.Controls.Add(payloadHeader, 0, 5);
 
             _txtWebhookJSON = new FluentTextBox
             {
@@ -476,7 +541,7 @@ namespace VeriHash
                 UseMonospace = true,
                 Margin = new Padding(0, 0, 0, DpiScale(8))
             };
-            webhookLayout.Controls.Add(_txtWebhookJSON, 0, 5);
+            webhookLayout.Controls.Add(_txtWebhookJSON, 0, 6);
 
             var testRow = new FlowLayoutPanel
             {
@@ -511,11 +576,11 @@ namespace VeriHash
 
             testRow.Controls.Add(_bTestWebhook);
             testRow.Controls.Add(_badgeTestStatus);
-            webhookLayout.Controls.Add(testRow, 0, 6);
+            webhookLayout.Controls.Add(testRow, 0, 7);
 
             var lblResponse = CreateLabel("Response", Windows11Theme.CaptionStrong, true);
             lblResponse.Margin = new Padding(0, 0, 0, DpiScale(4));
-            webhookLayout.Controls.Add(lblResponse, 0, 7);
+            webhookLayout.Controls.Add(lblResponse, 0, 8);
 
             _txtWebhookResponse = new FluentTextBox
             {
@@ -526,7 +591,7 @@ namespace VeriHash
                 PlaceholderText = "Run 'Test Webhook' to verify connectivity and inspect the server response...",
                 Margin = Padding.Empty
             };
-            webhookLayout.Controls.Add(_txtWebhookResponse, 0, 8);
+            webhookLayout.Controls.Add(_txtWebhookResponse, 0, 9);
 
             _webhookCard.Controls.Add(webhookLayout);
 
@@ -546,13 +611,13 @@ namespace VeriHash
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 ColumnCount = 1,
-                RowCount = 9,
+                RowCount = 10,
                 Margin = Padding.Empty,
                 Padding = Padding.Empty,
                 BackColor = Color.Transparent
             };
             grpcLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            for (int r = 0; r < 8; r++)
+            for (int r = 0; r < 9; r++)
                 grpcLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             grpcLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, DpiScale(74))); // gRPC response
 
@@ -688,9 +753,47 @@ namespace VeriHash
                 UseMonospace = true,
                 UseSystemPasswordChar = true,
                 PlaceholderText = "Optional Authorization: Bearer <token> metadata header",
-                Margin = new Padding(0, 0, 0, DpiScale(10))
+                Margin = new Padding(0, 0, 0, DpiScale(8))
             };
             grpcLayout.Controls.Add(_txtGrpcAuthToken, 0, 5);
+
+            // Row 6: Automatic gRPC batching for large change sets
+            var grpcBatchRow = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = new Padding(0, 0, 0, DpiScale(10)),
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            grpcBatchRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            grpcBatchRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            grpcBatchRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            var lblGrpcBatch = CreateLabel("Large Alert Batching", Windows11Theme.CaptionStrong, true);
+            lblGrpcBatch.Anchor = AnchorStyles.Left;
+            lblGrpcBatch.Margin = new Padding(0, DpiScale(4), DpiScale(12), DpiScale(4));
+
+            _cbGrpcBatchSize = new ComboBox
+            {
+                Dock = DockStyle.Fill,
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                FlatStyle = FlatStyle.Flat,
+                Font = Windows11Theme.Body,
+                Margin = Padding.Empty
+            };
+            _cbGrpcBatchSize.Items.AddRange(GrpcBatchSizeOptions);
+            _toolTip.SetToolTip(
+                _cbGrpcBatchSize,
+                "Automatically splits large file-change alerts into sequential gRPC batches with shared batch_id, batch_index, batch_total, and total_changes fields."
+            );
+
+            grpcBatchRow.Controls.Add(lblGrpcBatch, 0, 0);
+            grpcBatchRow.Controls.Add(_cbGrpcBatchSize, 1, 0);
+            grpcLayout.Controls.Add(grpcBatchRow, 0, 6);
 
             var grpcTestRow = new FlowLayoutPanel
             {
@@ -736,11 +839,11 @@ namespace VeriHash
             grpcTestRow.Controls.Add(_bTestGrpc);
             grpcTestRow.Controls.Add(_bViewProto);
             grpcTestRow.Controls.Add(_badgeGrpcStatus);
-            grpcLayout.Controls.Add(grpcTestRow, 0, 6);
+            grpcLayout.Controls.Add(grpcTestRow, 0, 7);
 
             var lblGrpcResp = CreateLabel("gRPC Response", Windows11Theme.CaptionStrong, true);
             lblGrpcResp.Margin = new Padding(0, 0, 0, DpiScale(4));
-            grpcLayout.Controls.Add(lblGrpcResp, 0, 7);
+            grpcLayout.Controls.Add(lblGrpcResp, 0, 8);
 
             _txtGrpcResponse = new FluentTextBox
             {
@@ -751,7 +854,7 @@ namespace VeriHash
                 PlaceholderText = "Run 'Test gRPC' to send a sample Protobuf alert over HTTP/2 and inspect grpc-status...",
                 Margin = Padding.Empty
             };
-            grpcLayout.Controls.Add(_txtGrpcResponse, 0, 8);
+            grpcLayout.Controls.Add(_txtGrpcResponse, 0, 9);
 
             _grpcCard.Controls.Add(grpcLayout);
 
@@ -907,6 +1010,7 @@ namespace VeriHash
                 _txtWebhookJSON.Text = string.IsNullOrWhiteSpace(Properties.Settings.Default.webhookPayloadTemplate)
                     ? Globals.webhookPayloadTemplate
                     : Properties.Settings.Default.webhookPayloadTemplate;
+                SelectIntOption(_cbWebhookMaxFiles, WebhookMaxFileOptions, Properties.Settings.Default.webhookMaxFiles, Globals.DefaultWebhookMaxFiles);
 
                 _swGrpc.Checked = Properties.Settings.Default.useGrpc;
                 _txtGrpcEndpoint.Text = Properties.Settings.Default.grpcEndpoint ?? string.Empty;
@@ -914,6 +1018,7 @@ namespace VeriHash
                 _txtGrpcServiceName.Text = svcName;
                 _txtGrpcMethodName.Text = mthName;
                 _txtGrpcAuthToken.Text = Properties.Settings.Default.grpcAuthToken ?? string.Empty;
+                SelectIntOption(_cbGrpcBatchSize, GrpcBatchSizeOptions, Properties.Settings.Default.grpcMaxFilesPerBatch, GrpcAlertClient.DefaultMaxFilesPerBatch);
 
                 _webhookVerified = _swWebhook.Checked && !string.IsNullOrWhiteSpace(_txtWebhookURL.Text);
             }
@@ -936,6 +1041,10 @@ namespace VeriHash
 
             _cbWebhookPreset.BackColor = palette.InputBackground;
             _cbWebhookPreset.ForeColor = palette.TextPrimary;
+            _cbWebhookMaxFiles.BackColor = palette.InputBackground;
+            _cbWebhookMaxFiles.ForeColor = palette.TextPrimary;
+            _cbGrpcBatchSize.BackColor = palette.InputBackground;
+            _cbGrpcBatchSize.ForeColor = palette.TextPrimary;
 
             _txtWebhookURL.ApplyTheme();
             _txtWebhookJSON.ApplyTheme();
@@ -945,6 +1054,14 @@ namespace VeriHash
             _txtGrpcMethodName.ApplyTheme();
             _txtGrpcAuthToken.ApplyTheme();
             _txtGrpcResponse.ApplyTheme();
+        }
+
+        private static void SelectIntOption(ComboBox cb, IntChoiceOption[] options, int savedValue, int fallbackValue)
+        {
+            int idx = Array.FindIndex(options, o => o.Value == savedValue);
+            if (idx < 0)
+                idx = Array.FindIndex(options, o => o.Value == fallbackValue);
+            cb.SelectedIndex = idx >= 0 ? idx : 0;
         }
 
         private static bool IsValidHttpEndpoint(string? url)
@@ -981,6 +1098,7 @@ namespace VeriHash
             bool webhookOn = masterOn && _swWebhook.Checked;
             _txtWebhookURL.Enabled = webhookOn;
             _cbWebhookPreset.Enabled = webhookOn;
+            _cbWebhookMaxFiles.Enabled = webhookOn;
             _txtWebhookJSON.Enabled = webhookOn;
             _bTestWebhook.Enabled = webhookOn;
 
@@ -1011,6 +1129,7 @@ namespace VeriHash
             _txtGrpcServiceName.Enabled = grpcOn;
             _txtGrpcMethodName.Enabled = grpcOn;
             _txtGrpcAuthToken.Enabled = grpcOn;
+            _cbGrpcBatchSize.Enabled = grpcOn;
             _bTestGrpc.Enabled = grpcOn && grpcEndpointValid;
             _bViewProto.Enabled = grpcOn;
             _bGrpcHelp.Enabled = masterOn;
@@ -1089,20 +1208,24 @@ namespace VeriHash
             Globals.useWebhooks = _swWebhook.Checked;
             Globals.webhookURL = _txtWebhookURL.Text;
             Globals.webhookPayloadTemplate = _txtWebhookJSON.Text;
+            Globals.webhookMaxFiles = (_cbWebhookMaxFiles.SelectedItem as IntChoiceOption)?.Value ?? Globals.DefaultWebhookMaxFiles;
             Globals.useGrpc = _swGrpc.Checked;
             Globals.grpcEndpoint = grpcEndpoint;
             Globals.grpcMethodPath = grpcMethod;
             Globals.grpcAuthToken = _txtGrpcAuthToken.Text.Trim();
+            Globals.grpcMaxFilesPerBatch = (_cbGrpcBatchSize.SelectedItem as IntChoiceOption)?.Value ?? GrpcAlertClient.DefaultMaxFilesPerBatch;
 
             Properties.Settings.Default.useNotifications = Globals.useNotifications;
             Properties.Settings.Default.useDesktopNotifications = Globals.useDesktopNotifications;
             Properties.Settings.Default.useWebhooks = Globals.useWebhooks;
             Properties.Settings.Default.webhookUrl = Globals.webhookURL;
             Properties.Settings.Default.webhookPayloadTemplate = Globals.webhookPayloadTemplate;
+            Properties.Settings.Default.webhookMaxFiles = Globals.webhookMaxFiles;
             Properties.Settings.Default.useGrpc = Globals.useGrpc;
             Properties.Settings.Default.grpcEndpoint = Globals.grpcEndpoint;
             Properties.Settings.Default.grpcMethodPath = Globals.grpcMethodPath;
             Properties.Settings.Default.grpcAuthToken = Globals.grpcAuthToken;
+            Properties.Settings.Default.grpcMaxFilesPerBatch = Globals.grpcMaxFilesPerBatch;
 
             Debug.WriteLine($"Notification settings saved. Master={Globals.useNotifications}, Desktop={Globals.useDesktopNotifications}, Webhook={Globals.useWebhooks}, gRPC={Globals.useGrpc}");
 
@@ -1136,13 +1259,15 @@ namespace VeriHash
 
             try
             {
+                int previewMaxFiles = (_cbWebhookMaxFiles.SelectedItem as IntChoiceOption)?.Value ?? Globals.DefaultWebhookMaxFiles;
                 string renderedPayload = Globals.RenderWebhookPayload(
                     payload,
                     Globals.directoryToCheck ?? "C:\\MonitoredFolder",
                     added: Array.Empty<string>(),
                     changed: new[] { "verihash-test.txt" },
                     renamed: Array.Empty<RenamedFile>(),
-                    deleted: Array.Empty<string>()
+                    deleted: Array.Empty<string>(),
+                    maxFilesOverride: previewMaxFiles
                 );
 
                 using var content = new StringContent(renderedPayload, Encoding.UTF8, "application/json");

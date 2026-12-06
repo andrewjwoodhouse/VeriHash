@@ -286,5 +286,29 @@ namespace VeriHash.Properties {
                 this["grpcAuthToken"] = value;
             }
         }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("50")]
+        public int webhookMaxFiles {
+            get {
+                return ((int)(this["webhookMaxFiles"]));
+            }
+            set {
+                this["webhookMaxFiles"] = value;
+            }
+        }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("500")]
+        public int grpcMaxFilesPerBatch {
+            get {
+                return ((int)(this["grpcMaxFilesPerBatch"]));
+            }
+            set {
+                this["grpcMaxFilesPerBatch"] = value;
+            }
+        }
     }
 }

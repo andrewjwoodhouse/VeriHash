@@ -29,10 +29,15 @@ namespace VeriHash
         public static bool useDesktopNotifications = true;
         public static bool useWebhooks = false;
         public static string webhookPayloadTemplate = "{\"timestamp\":\"{timestamp}\",\"files\":{files}}";
+        public static int webhookMaxFiles = DefaultWebhookMaxFiles;
         public static bool useGrpc = false;
         public static string grpcEndpoint = "";
         public static string grpcMethodPath = GrpcAlertClient.DefaultMethodPath;
         public static string grpcAuthToken = "";
+        public static int grpcMaxFilesPerBatch = GrpcAlertClient.DefaultMaxFilesPerBatch;
+
+        public const int DefaultWebhookMaxFiles = 50;
+        public const int MaxWebhookSummaryLength = 900;
         public static bool minimizeToTray = true;
         public static bool closeToTray = true;
         public static bool includeSubdirectories = false;
@@ -72,6 +77,7 @@ namespace VeriHash
             webhookURL = Properties.Settings.Default.webhookUrl ?? string.Empty;
             if (!string.IsNullOrWhiteSpace(Properties.Settings.Default.webhookPayloadTemplate))
                 webhookPayloadTemplate = Properties.Settings.Default.webhookPayloadTemplate;
+            webhookMaxFiles = Math.Max(0, Properties.Settings.Default.webhookMaxFiles);
 
             useGrpc = Properties.Settings.Default.useGrpc;
             grpcEndpoint = Properties.Settings.Default.grpcEndpoint ?? string.Empty;
@@ -79,6 +85,7 @@ namespace VeriHash
                 ? GrpcAlertClient.DefaultMethodPath
                 : Properties.Settings.Default.grpcMethodPath;
             grpcAuthToken = Properties.Settings.Default.grpcAuthToken ?? string.Empty;
+            grpcMaxFilesPerBatch = Math.Max(0, Properties.Settings.Default.grpcMaxFilesPerBatch);
 
             minimizeToTray = Properties.Settings.Default.minimizeToTray;
             closeToTray = Properties.Settings.Default.closeToTray;
@@ -197,8 +204,148 @@ namespace VeriHash
         }
 
         /// <summary>
+        /// Fairly caps the total number of file entries included in a webhook payload while preserving
+        /// representation across deleted, changed, renamed, and added categories.
+        /// </summary>
+        public static (
+            List<string> Added,
+            List<string> Changed,
+            List<RenamedFile> Renamed,
+            List<string> Deleted,
+            int TotalChanges,
+            bool Truncated,
+            int OmittedCount)
+            SelectCappedFileLists(
+                IReadOnlyList<string> added,
+                IReadOnlyList<string> changed,
+                IReadOnlyList<RenamedFile> renamed,
+                IReadOnlyList<string> deleted,
+                int maxFiles)
+        {
+            int total = added.Count + changed.Count + renamed.Count + deleted.Count;
+            if (maxFiles <= 0 || total <= maxFiles)
+            {
+                return (
+                    added.ToList(),
+                    changed.ToList(),
+                    renamed.ToList(),
+                    deleted.ToList(),
+                    total,
+                    false,
+                    0
+                );
+            }
+
+            // Priority order for distributing slots: deleted, changed, renamed, added
+            int[] sizes = { deleted.Count, changed.Count, renamed.Count, added.Count };
+            int[] takes = new int[4];
+            int remaining = maxFiles;
+
+            while (remaining > 0)
+            {
+                int active = 0;
+                for (int i = 0; i < 4; i++)
+                    if (takes[i] < sizes[i]) active++;
+
+                if (active == 0)
+                    break;
+
+                int share = Math.Max(1, remaining / active);
+                for (int i = 0; i < 4 && remaining > 0; i++)
+                {
+                    int avail = sizes[i] - takes[i];
+                    if (avail <= 0) continue;
+                    int give = Math.Min(Math.Min(avail, share), remaining);
+                    takes[i] += give;
+                    remaining -= give;
+                }
+            }
+
+            var cappedDeleted = deleted.Take(takes[0]).ToList();
+            var cappedChanged = changed.Take(takes[1]).ToList();
+            var cappedRenamed = renamed.Take(takes[2]).ToList();
+            var cappedAdded = added.Take(takes[3]).ToList();
+            int included = cappedDeleted.Count + cappedChanged.Count + cappedRenamed.Count + cappedAdded.Count;
+
+            return (
+                cappedAdded,
+                cappedChanged,
+                cappedRenamed,
+                cappedDeleted,
+                total,
+                true,
+                total - included
+            );
+        }
+
+        /// <summary>
+        /// Builds a concise, human-readable alert summary safely capped to <= MaxWebhookSummaryLength (900 chars)
+        /// so Discord, PagerDuty, Slack, and Microsoft Teams field limits are never exceeded.
+        /// </summary>
+        public static string BuildSafeWebhookSummary(
+            IReadOnlyList<string> added,
+            IReadOnlyList<string> changed,
+            IReadOnlyList<RenamedFile> renamed,
+            IReadOnlyList<string> deleted,
+            int maxLength = MaxWebhookSummaryLength)
+        {
+            int total = added.Count + changed.Count + renamed.Count + deleted.Count;
+            if (total == 0)
+                return "No file changes detected.";
+
+            const int previewPerCategory = 5;
+
+            static string FormatCategory(string label, IReadOnlyList<string> items, int maxPreview)
+            {
+                if (items.Count <= maxPreview)
+                    return $"{label} ({items.Count}): {string.Join(", ", items)}";
+                int extra = items.Count - maxPreview;
+                return $"{label} ({items.Count}): {string.Join(", ", items.Take(maxPreview))}, +{extra} more";
+            }
+
+            var parts = new List<string>();
+            if (deleted.Count > 0) parts.Add(FormatCategory("Deleted", deleted, previewPerCategory));
+            if (changed.Count > 0) parts.Add(FormatCategory("Modified", changed, previewPerCategory));
+            if (renamed.Count > 0)
+            {
+                var renamedStrings = renamed.Select(r => $"{r.From} -> {r.To}").ToList();
+                parts.Add(FormatCategory("Renamed", renamedStrings, previewPerCategory));
+            }
+            if (added.Count > 0) parts.Add(FormatCategory("Added", added, previewPerCategory));
+
+            string summary = string.Join(" | ", parts);
+            if (total > previewPerCategory && summary.Contains(" more", StringComparison.Ordinal))
+            {
+                summary += " (see VeriHash log for full list)";
+            }
+
+            if (summary.Length <= maxLength)
+                return summary;
+
+            // Fall back to compact counts + truncated preview guaranteed within maxLength
+            var countParts = new List<string>();
+            if (deleted.Count > 0) countParts.Add($"{deleted.Count} deleted");
+            if (changed.Count > 0) countParts.Add($"{changed.Count} modified");
+            if (renamed.Count > 0) countParts.Add($"{renamed.Count} renamed");
+            if (added.Count > 0) countParts.Add($"{added.Count} added");
+
+            string header = $"{total:N0} file change(s) ({string.Join(", ", countParts)})";
+            const string suffix = "... (see VeriHash log for full list)";
+
+            if (header.Length + suffix.Length + 3 >= maxLength)
+            {
+                int cut = Math.Max(0, maxLength - suffix.Length);
+                return header[..Math.Min(header.Length, cut)] + suffix;
+            }
+
+            int budget = maxLength - header.Length - suffix.Length - 3; // " — "
+            string preview = summary.Length > budget ? summary[..budget].TrimEnd(' ', ',', '|') : summary;
+            return $"{header} — {preview}{suffix}";
+        }
+
+        /// <summary>
         /// Renders a webhook JSON payload template with properly JSON-escaped tokens:
-        /// {timestamp}, {directory}, {summary}, and {files}.
+        /// {timestamp}, {directory}, {summary} (safely capped <= 900 chars), and {files} (capped with truncation metadata).
         /// </summary>
         public static string RenderWebhookPayload(
             string? template,
@@ -206,24 +353,32 @@ namespace VeriHash
             IReadOnlyList<string> added,
             IReadOnlyList<string> changed,
             IReadOnlyList<RenamedFile> renamed,
-            IReadOnlyList<string> deleted)
+            IReadOnlyList<string> deleted,
+            int? maxFilesOverride = null)
         {
             string timestamp = DateTime.UtcNow.ToString("o");
+            int effectiveMaxFiles = maxFilesOverride ?? webhookMaxFiles;
+            var capped = SelectCappedFileLists(added, changed, renamed, deleted, effectiveMaxFiles);
+
             var filesSummary = new
             {
-                added,
-                changed,
-                renamed = renamed.Select(r => new { from = r.From, to = r.To }).ToList(),
-                deleted
+                totalChanges = capped.TotalChanges,
+                truncated = capped.Truncated,
+                omittedCount = capped.OmittedCount,
+                counts = new
+                {
+                    added = added.Count,
+                    changed = changed.Count,
+                    renamed = renamed.Count,
+                    deleted = deleted.Count
+                },
+                added = capped.Added,
+                changed = capped.Changed,
+                renamed = capped.Renamed.Select(r => new { from = r.From, to = r.To }).ToList(),
+                deleted = capped.Deleted
             };
             string filesJson = JsonSerializer.Serialize(filesSummary);
-
-            var summaryParts = new List<string>();
-            if (added.Count > 0) summaryParts.Add($"Added ({added.Count}): {string.Join(", ", added)}");
-            if (changed.Count > 0) summaryParts.Add($"Modified ({changed.Count}): {string.Join(", ", changed)}");
-            if (renamed.Count > 0) summaryParts.Add($"Renamed ({renamed.Count}): {string.Join(", ", renamed.Select(r => $"{r.From} -> {r.To}"))}");
-            if (deleted.Count > 0) summaryParts.Add($"Deleted ({deleted.Count}): {string.Join(", ", deleted)}");
-            string summaryText = summaryParts.Count > 0 ? string.Join(" | ", summaryParts) : "No file changes detected.";
+            string summaryText = BuildSafeWebhookSummary(added, changed, renamed, deleted);
 
             string encodedTimestamp = JsonEncodedText.Encode(timestamp).ToString();
             string encodedDirectory = JsonEncodedText.Encode(directory ?? string.Empty).ToString();
@@ -269,17 +424,29 @@ namespace VeriHash
             }
             catch (JsonException)
             {
+                var capped = SelectCappedFileLists(added, changed, renamed, deleted, webhookMaxFiles);
                 jsonPayload = JsonSerializer.Serialize(new
                 {
                     timestamp = DateTime.UtcNow.ToString("o"),
                     directory = directoryToCheck ?? string.Empty,
                     alert = deleted.Count > 0 ? "FileDeleted" : renamed.Count > 0 && changed.Count == 0 && added.Count == 0 ? "FileRenamed" : "FileChangeAlert",
+                    summary = BuildSafeWebhookSummary(added, changed, renamed, deleted),
                     files = new
                     {
-                        added,
-                        changed,
-                        renamed = renamed.Select(r => new { from = r.From, to = r.To }).ToList(),
-                        deleted
+                        totalChanges = capped.TotalChanges,
+                        truncated = capped.Truncated,
+                        omittedCount = capped.OmittedCount,
+                        counts = new
+                        {
+                            added = added.Count,
+                            changed = changed.Count,
+                            renamed = renamed.Count,
+                            deleted = deleted.Count
+                        },
+                        added = capped.Added,
+                        changed = capped.Changed,
+                        renamed = capped.Renamed.Select(r => new { from = r.From, to = r.To }).ToList(),
+                        deleted = capped.Deleted
                     }
                 });
             }
@@ -340,6 +507,7 @@ namespace VeriHash
                 renamed,
                 deleted,
                 isTest: false,
+                maxFilesPerBatch: grpcMaxFilesPerBatch,
                 ct: ct
             );
         }

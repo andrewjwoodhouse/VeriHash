@@ -136,6 +136,7 @@ Toggle **Enable Notifications** at the top of the **Notifications** dialog to en
   - **Slack (Incoming Webhook)** — Block Kit header, summary, and metadata layout
   - **Discord (Webhook Embed)** — formatted embed card with directory, summary, and timestamp
   - **Splunk HEC / SIEM Event** — Splunk HTTP Event Collector JSON envelope (`sourcetype: "verihash:fim"`)
+- Choose a **Max Files in Payload** cap (default **50 files**, configurable from 25–500 or Unlimited) to keep `{files}` compact during large change bursts while `{summary}` is always safely capped under **900 characters** for Discord, PagerDuty, Slack, and Microsoft Teams compatibility. The full, untruncated file list is always saved to the local VeriHash log file.
 - Click **Test Webhook** to send a sample payload and inspect the HTTP status code and response body.
 
 > **Tip — Free Webhook Testing:** You can test VeriHash webhooks for free without setting up your own server by visiting **[https://webhook.site/](https://webhook.site/)**. Copy the unique URL it generates, paste it into **Webhook URL** in VeriHash, pick a **Payload Preset**, and click **Test Webhook** — the full JSON request headers and body will appear live in your browser.
@@ -145,8 +146,8 @@ Toggle **Enable Notifications** at the top of the **Notifications** dialog to en
 | :--- | :--- |
 | `{timestamp}` | ISO-8601 UTC timestamp of the alert (JSON-escaped) |
 | `{directory}` | Monitored directory path (JSON-escaped for Windows backslashes) |
-| `{summary}` | Human-readable summary of change counts (JSON-escaped) |
-| `{files}` | Raw JSON object containing `added`, `changed`, `renamed`, and `deleted` arrays |
+| `{summary}` | Human-readable summary of change counts and sample filenames (always safely capped ≤ 900 chars, JSON-escaped) |
+| `{files}` | Raw JSON object with `totalChanges`, `truncated`, `omittedCount`, `counts`, and capped `added`, `changed`, `renamed`, and `deleted` arrays |
 
 **Default Webhook Payload Template:**
 ```json
@@ -161,6 +162,10 @@ When changes are detected, `{files}` expands to:
 {
   "timestamp": "2026-01-15T14:30:00.0000000Z",
   "files": {
+    "totalChanges": 4,
+    "truncated": false,
+    "omittedCount": 0,
+    "counts": { "added": 1, "changed": 1, "renamed": 1, "deleted": 1 },
     "added": ["new-report.docx"],
     "changed": ["config/app.json"],
     "renamed": [{ "from": "draft.txt", "to": "final.txt" }],
@@ -186,8 +191,9 @@ VeriHash includes a built-in, zero-dependency .NET 8 **gRPC** alert client (`Grp
 3. **Package & Service Name** (default: `verihash.v1.AlertService`) and **RPC Method Name** (default: `SendFileAlert`):
    - Customize these directly in the UI if your receiver uses a different Protobuf package, service, or method name (combined automatically into `/<Package.Service>/<Method>`).
 4. **Bearer Token (Optional):** If your server requires authentication, enter a token here — VeriHash sends it as `Authorization: Bearer <token>` in HTTP/2 gRPC metadata.
-5. **View / Export Schema...:** Click this button in the gRPC section to inspect the live `.proto` contract reflecting your configured Package/Service/Method names, copy it to the clipboard, or save it as a `.proto` file to generate server stubs in any gRPC-supported language.
-6. **Test gRPC:** Sends a sample `FileAlertRequest` with `is_test = true` and displays the returned `grpc-status`, `grpc-message`, and decoded `FileAlertResponse` (`accepted` and `message`) right in the response viewer.
+5. **Large Alert Batching:** Defaults to **500 files per batch** (configurable 250–2,500 or unbatched). When a scan detects thousands of changes, VeriHash automatically splits the alert into sequential HTTP/2 batches carrying shared `batch_id`, `batch_index`, `batch_total`, and `total_changes` fields so messages stay well below the 4 MB gRPC frame limit while still delivering every affected path.
+6. **View / Export Schema...:** Click this button in the gRPC section to inspect the live `.proto` contract reflecting your configured Package/Service/Method names, copy it to the clipboard, or save it as a `.proto` file to generate server stubs in any gRPC-supported language.
+7. **Test gRPC:** Sends a sample `FileAlertRequest` with `is_test = true` and displays the returned `grpc-status`, `grpc-message`, and decoded `FileAlertResponse` (`accepted` and `message`) right in the response viewer.
 
 **gRPC Protobuf Contract ([Protos/verihash_alerts.proto](Protos/verihash_alerts.proto)):**
 ```protobuf
@@ -216,6 +222,10 @@ message FileAlertRequest {
   repeated RenamedFileEntry renamed = 7;
   repeated string deleted = 8;
   bool is_test = 9;
+  string batch_id = 10;
+  int32 batch_index = 11;
+  int32 batch_total = 12;
+  int32 total_changes = 13;
 }
 
 message FileAlertResponse {
@@ -236,6 +246,10 @@ message FileAlertResponse {
 | `renamed` | `repeated RenamedFileEntry` | `from` / `to` relative path pairs matched by identical hash |
 | `deleted` | `repeated string` | Relative paths of removed files |
 | `is_test` | `bool` | `true` when triggered by the **Test gRPC** button; `false` for real alerts |
+| `batch_id` | `string` | Shared correlation ID across batches when an alert is split (`""` for single-batch alerts) |
+| `batch_index` | `int32` | 1-based index of the current batch (`1..batch_total`) |
+| `batch_total` | `int32` | Total number of batches in this alert (`1` when not split) |
+| `total_changes` | `int32` | Total number of file changes across all batches in the scan |
 
 ---
 

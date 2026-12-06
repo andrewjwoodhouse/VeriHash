@@ -20,7 +20,15 @@ namespace VeriHash
         public bool Accepted { get; init; }
         public string ServerMessage { get; init; } = string.Empty;
         public string Summary { get; init; } = string.Empty;
+        public int BatchesSent { get; init; } = 1;
+        public int BatchTotal { get; init; } = 1;
     }
+
+    public sealed record GrpcAlertBatch(
+        IReadOnlyList<string> Added,
+        IReadOnlyList<string> Modified,
+        IReadOnlyList<RenamedFile> Renamed,
+        IReadOnlyList<string> Deleted);
 
     /// <summary>
     /// Native .NET 8 gRPC over HTTP/2 + Protobuf v3 client implementing Protos/verihash_alerts.proto
@@ -31,6 +39,7 @@ namespace VeriHash
         public const string DefaultServiceName = "verihash.v1.AlertService";
         public const string DefaultMethodName = "SendFileAlert";
         public const string DefaultMethodPath = "/verihash.v1.AlertService/SendFileAlert";
+        public const int DefaultMaxFilesPerBatch = 500;
 
         /// <summary>
         /// Splits a gRPC path like "/verihash.v1.AlertService/SendFileAlert" into service and method names.
@@ -90,6 +99,10 @@ message FileAlertRequest {{
   repeated RenamedFileEntry renamed = 7;
   repeated string deleted = 8;
   bool is_test = 9;
+  string batch_id = 10;
+  int32 batch_index = 11;
+  int32 batch_total = 12;
+  int32 total_changes = 13;
 }}
 
 message FileAlertResponse {{
@@ -111,6 +124,69 @@ message FileAlertResponse {{
             DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact
         };
 
+        /// <summary>
+        /// Splits a large file-change diff into fixed-size batches so individual gRPC Protobuf messages stay
+        /// well below the standard 4 MB gRPC frame limit while still delivering every affected path.
+        /// </summary>
+        public static List<GrpcAlertBatch> SplitIntoBatches(
+            IReadOnlyList<string> added,
+            IReadOnlyList<string> modified,
+            IReadOnlyList<RenamedFile> renamed,
+            IReadOnlyList<string> deleted,
+            int maxFilesPerBatch)
+        {
+            int total = added.Count + modified.Count + renamed.Count + deleted.Count;
+            if (maxFilesPerBatch <= 0 || total <= maxFilesPerBatch)
+            {
+                return new List<GrpcAlertBatch>
+                {
+                    new(added, modified, renamed, deleted)
+                };
+            }
+
+            var batches = new List<GrpcAlertBatch>();
+            var curAdded = new List<string>();
+            var curModified = new List<string>();
+            var curRenamed = new List<RenamedFile>();
+            var curDeleted = new List<string>();
+            int curCount = 0;
+
+            void Flush()
+            {
+                if (curCount == 0) return;
+                batches.Add(new GrpcAlertBatch(curAdded, curModified, curRenamed, curDeleted));
+                curAdded = new List<string>();
+                curModified = new List<string>();
+                curRenamed = new List<RenamedFile>();
+                curDeleted = new List<string>();
+                curCount = 0;
+            }
+
+            foreach (var item in deleted)
+            {
+                curDeleted.Add(item);
+                if (++curCount >= maxFilesPerBatch) Flush();
+            }
+            foreach (var item in modified)
+            {
+                curModified.Add(item);
+                if (++curCount >= maxFilesPerBatch) Flush();
+            }
+            foreach (var item in renamed)
+            {
+                curRenamed.Add(item);
+                if (++curCount >= maxFilesPerBatch) Flush();
+            }
+            foreach (var item in added)
+            {
+                curAdded.Add(item);
+                if (++curCount >= maxFilesPerBatch) Flush();
+            }
+
+            Flush();
+            return batches;
+        }
+
         public static async Task<GrpcAlertResult> SendAlertAsync(
             string endpointUrl,
             string? methodPath,
@@ -122,6 +198,7 @@ message FileAlertResponse {{
             IReadOnlyList<RenamedFile> renamed,
             IReadOnlyList<string> deleted,
             bool isTest = false,
+            int maxFilesPerBatch = DefaultMaxFilesPerBatch,
             CancellationToken ct = default)
         {
             if (string.IsNullOrWhiteSpace(endpointUrl) ||
@@ -150,8 +227,104 @@ message FileAlertResponse {{
                         ? "FileRenamed"
                         : "FileChangeAlert";
 
+            int totalChanges = added.Count + modified.Count + renamed.Count + deleted.Count;
+            var batches = SplitIntoBatches(added, modified, renamed, deleted, maxFilesPerBatch);
+            int batchTotal = batches.Count;
+            string batchId = batchTotal > 1 ? Guid.NewGuid().ToString("N") : string.Empty;
+            string timestamp = DateTime.UtcNow.ToString("o");
+
+            bool allAccepted = true;
+            string lastServerMessage = string.Empty;
+
+            for (int i = 0; i < batchTotal; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var batch = batches[i];
+                int batchIndex = i + 1;
+
+                var singleResult = await SendSingleBatchAsync(
+                    requestUri,
+                    bearerToken,
+                    timestamp,
+                    directory,
+                    algorithm,
+                    alertType,
+                    batch.Added,
+                    batch.Modified,
+                    batch.Renamed,
+                    batch.Deleted,
+                    isTest,
+                    batchId,
+                    batchIndex,
+                    batchTotal,
+                    totalChanges,
+                    ct
+                ).ConfigureAwait(false);
+
+                if (!singleResult.Success)
+                {
+                    string failSummary = batchTotal > 1
+                        ? $"gRPC failed on batch {batchIndex}/{batchTotal} ({singleResult.Summary})"
+                        : singleResult.Summary;
+                    if (batchTotal > 1)
+                        Globals.Log(failSummary);
+
+                    return new GrpcAlertResult
+                    {
+                        Success = false,
+                        GrpcStatus = singleResult.GrpcStatus,
+                        GrpcMessage = singleResult.GrpcMessage,
+                        Accepted = false,
+                        ServerMessage = singleResult.ServerMessage,
+                        Summary = failSummary,
+                        BatchesSent = i,
+                        BatchTotal = batchTotal
+                    };
+                }
+
+                allAccepted &= singleResult.Accepted;
+                if (!string.IsNullOrEmpty(singleResult.ServerMessage))
+                    lastServerMessage = singleResult.ServerMessage;
+            }
+
+            string finalSummary = batchTotal > 1
+                ? $"gRPC delivered in {batchTotal} batches ({totalChanges:N0} changes, status=OK{(string.IsNullOrEmpty(lastServerMessage) ? string.Empty : $", \"{lastServerMessage}\"")})"
+                : $"gRPC delivered (status=OK{(string.IsNullOrEmpty(lastServerMessage) ? string.Empty : $", \"{lastServerMessage}\"")})";
+
+            Globals.Log(finalSummary);
+
+            return new GrpcAlertResult
+            {
+                Success = true,
+                GrpcStatus = 0,
+                Accepted = allAccepted,
+                ServerMessage = lastServerMessage,
+                Summary = finalSummary,
+                BatchesSent = batchTotal,
+                BatchTotal = batchTotal
+            };
+        }
+
+        private static async Task<GrpcAlertResult> SendSingleBatchAsync(
+            Uri requestUri,
+            string? bearerToken,
+            string timestamp,
+            string directory,
+            string algorithm,
+            string alertType,
+            IReadOnlyList<string> added,
+            IReadOnlyList<string> modified,
+            IReadOnlyList<RenamedFile> renamed,
+            IReadOnlyList<string> deleted,
+            bool isTest,
+            string batchId,
+            int batchIndex,
+            int batchTotal,
+            int totalChanges,
+            CancellationToken ct)
+        {
             byte[] protoBytes = EncodeFileAlertRequest(
-                timestamp: DateTime.UtcNow.ToString("o"),
+                timestamp: timestamp,
                 directory: directory,
                 algorithm: algorithm,
                 alertType: alertType,
@@ -159,7 +332,11 @@ message FileAlertResponse {{
                 modified: modified,
                 renamed: renamed,
                 deleted: deleted,
-                isTest: isTest
+                isTest: isTest,
+                batchId: batchId,
+                batchIndex: batchIndex,
+                batchTotal: batchTotal,
+                totalChanges: totalChanges
             );
 
             byte[] grpcFrame = WrapGrpcFrame(protoBytes);
@@ -192,7 +369,7 @@ message FileAlertResponse {{
                 {
                     string err = $"gRPC HTTP {(int)response.StatusCode} {response.ReasonPhrase}" +
                         (string.IsNullOrEmpty(grpcMsg) ? string.Empty : $" ({grpcMsg})");
-                    Globals.Log(err);
+                    if (batchTotal == 1) Globals.Log(err);
                     return new GrpcAlertResult
                     {
                         Success = false,
@@ -217,7 +394,8 @@ message FileAlertResponse {{
                     ? $"gRPC delivered (status=OK{(string.IsNullOrEmpty(serverMessage) ? string.Empty : $", \"{serverMessage}\"")})"
                     : $"gRPC failed (status={FormatGrpcStatus(grpcStatus)}{(string.IsNullOrEmpty(grpcMsg) ? string.Empty : $": {grpcMsg}")})";
 
-                Globals.Log(summary);
+                if (!ok && batchTotal == 1)
+                    Globals.Log(summary);
 
                 return new GrpcAlertResult
                 {
@@ -232,7 +410,7 @@ message FileAlertResponse {{
             catch (Exception ex)
             {
                 string err = $"gRPC error: {ex.Message}";
-                Globals.Log(err);
+                if (batchTotal == 1) Globals.Log(err);
                 return new GrpcAlertResult
                 {
                     Success = false,
@@ -295,7 +473,11 @@ message FileAlertResponse {{
             IReadOnlyList<string> modified,
             IReadOnlyList<RenamedFile> renamed,
             IReadOnlyList<string> deleted,
-            bool isTest)
+            bool isTest,
+            string batchId = "",
+            int batchIndex = 1,
+            int batchTotal = 1,
+            int totalChanges = 0)
         {
             using var ms = new MemoryStream();
             WriteStringField(ms, 1, timestamp);
@@ -325,6 +507,11 @@ message FileAlertResponse {{
                 WriteTag(ms, 9, wireType: 0);
                 WriteVarint(ms, 1);
             }
+
+            WriteStringField(ms, 10, batchId);
+            WriteInt32Field(ms, 11, batchIndex);
+            WriteInt32Field(ms, 12, batchTotal);
+            WriteInt32Field(ms, 13, totalChanges);
 
             return ms.ToArray();
         }
@@ -375,6 +562,13 @@ message FileAlertResponse {{
         {
             if (string.IsNullOrEmpty(value)) return;
             WriteBytesField(s, fieldNumber, Encoding.UTF8.GetBytes(value));
+        }
+
+        private static void WriteInt32Field(Stream s, int fieldNumber, int value)
+        {
+            if (value == 0) return;
+            WriteTag(s, fieldNumber, wireType: 0);
+            WriteVarint(s, unchecked((ulong)value));
         }
 
         private static void WriteBytesField(Stream s, int fieldNumber, byte[] bytes)
