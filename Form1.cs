@@ -25,6 +25,7 @@ namespace VeriHash
 
         private Dictionary<string, string> previousHashes = new(StringComparer.OrdinalIgnoreCase);
         private bool _isMonitoring = false;
+        private bool _allowExit = false;
         private bool isFirstScan = true;
         private bool _hasLoggedMonitoredFiles = false;
         private int lastFileCount = 0;
@@ -56,6 +57,7 @@ namespace VeriHash
         private FluentButton _btnNotifications = null!;
         private FluentButton _btnOpenLogTop = null!;
         private FluentButton _btnAbout = null!;
+        private FluentButton _btnExit = null!;
 
         // Hero control card
         private FluentCard _heroCard = null!;
@@ -177,6 +179,11 @@ namespace VeriHash
             else if (e.KeyCode == Keys.F5 && _btnScanNow.Enabled)
             {
                 _ = TriggerManualScanAsync();
+                e.Handled = true;
+            }
+            else if (e.Control && e.KeyCode == Keys.Q)
+            {
+                RequestExit();
                 e.Handled = true;
             }
             base.OnKeyDown(e);
@@ -312,14 +319,24 @@ namespace VeriHash
             {
                 Text = "About",
                 Variant = FluentButtonVariant.Subtle,
-                Margin = Padding.Empty
+                Margin = new Padding(0, 0, DpiScale(4), 0)
             };
             _btnAbout.FitToText(minHeight: btnHeight);
             _btnAbout.Click += (_, _) => OpenAboutDialog();
 
+            _btnExit = new FluentButton
+            {
+                Text = "Exit",
+                Variant = FluentButtonVariant.Subtle,
+                Margin = Padding.Empty
+            };
+            _btnExit.FitToText(minHeight: btnHeight);
+            _btnExit.Click += (_, _) => RequestExit();
+            _toolTip.SetToolTip(_btnExit, "Exit VeriHash (Ctrl+Q)");
+
             navFlow.Controls.AddRange(new Control[]
             {
-                _btnVerifyFile, _btnSettings, _btnNotifications, _btnOpenLogTop, _btnAbout
+                _btnVerifyFile, _btnSettings, _btnNotifications, _btnOpenLogTop, _btnAbout, _btnExit
             });
 
             _headerPanel.Controls.Add(brandFlow, 0, 0);
@@ -1130,6 +1147,9 @@ namespace VeriHash
                 ? "Tray mode enabled"
                 : "Standard window mode";
             _lblFooterHint.Text = $"VeriHash v{Globals.APP_VERSION}  •  {trayMode}";
+
+            UpdateTrayIconVisibility();
+            SetCloseButtonEnabled(!_isMonitoring || Globals.closeToTray);
         }
 
         private void OpenSettingsDialog()
@@ -1463,7 +1483,7 @@ namespace VeriHash
             _toolTip.SetToolTip(_lblHeroSubtitle, _lblHeroSubtitle.Text);
             _lblFooterStatus.Text = "Running initial scan...";
 
-            SetCloseButtonEnabled(false);
+            SetCloseButtonEnabled(Globals.closeToTray);
 
             if (trayIcon != null)
                 trayIcon.Text = "VeriHash - Monitoring";
@@ -1827,8 +1847,11 @@ namespace VeriHash
             if (Globals.startMinimizedArg && trayIcon != null)
             {
                 Globals.startMinimizedArg = false;
-                Hide();
-                trayIcon.Visible = true;
+                HideToTray();
+            }
+            else
+            {
+                UpdateTrayIconVisibility();
             }
         }
 
@@ -1883,8 +1906,33 @@ namespace VeriHash
 
         private void SetCloseButtonEnabled(bool enabled)
         {
+            if (!IsHandleCreated) return;
             IntPtr hMenu = GetSystemMenu(Handle, false);
             EnableMenuItem(hMenu, SC_CLOSE, MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
+        }
+
+        private void RequestExit()
+        {
+            if (_isMonitoring)
+            {
+                string prompt = "File integrity monitoring is currently active.\n\nAre you sure you want to stop monitoring and exit VeriHash?";
+                DialogResult result = Visible
+                    ? MessageBox.Show(this, prompt, "Exit VeriHash", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2)
+                    : MessageBox.Show(prompt, "Exit VeriHash", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+
+                if (result != DialogResult.Yes)
+                    return;
+            }
+
+            _allowExit = true;
+            _scanCts?.Cancel();
+            if (trayIcon != null)
+            {
+                trayIcon.Visible = false;
+                trayIcon.Dispose();
+                trayIcon = null;
+            }
+            Application.Exit();
         }
 
         private void InitializeTrayIcon()
@@ -1916,16 +1964,7 @@ namespace VeriHash
 
             trayMenu.Items.Add(new ToolStripSeparator());
 
-            trayMenu.Items.Add("Exit", null, (_, _) =>
-            {
-                _scanCts?.Cancel();
-                if (trayIcon != null)
-                {
-                    trayIcon.Visible = false;
-                    trayIcon.Dispose();
-                }
-                Application.Exit();
-            });
+            trayMenu.Items.Add("Exit", null, (_, _) => RequestExit());
 
             trayIcon = new NotifyIcon
             {
@@ -1939,14 +1978,27 @@ namespace VeriHash
             trayIcon.BalloonTipClicked += (_, _) => RestoreFromTray();
         }
 
+        private void UpdateTrayIconVisibility()
+        {
+            if (trayIcon == null) return;
+            bool trayModeEnabled = Globals.minimizeToTray || Globals.closeToTray;
+            trayIcon.Visible = trayModeEnabled || !Visible;
+        }
+
+        private void HideToTray()
+        {
+            Hide();
+            if (trayIcon != null)
+                trayIcon.Visible = true;
+        }
+
         private void RestoreFromTray()
         {
             Show();
             WindowState = FormWindowState.Normal;
             BringToFront();
             Activate();
-            if (trayIcon != null)
-                trayIcon.Visible = false;
+            UpdateTrayIconVisibility();
         }
 
         private void UpdateTrayScanMenuItem()
@@ -1979,12 +2031,10 @@ namespace VeriHash
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            if ((Globals.minimizeToTray || Globals.closeToTray) && e.CloseReason == CloseReason.UserClosing)
+            if (!_allowExit && Globals.closeToTray && e.CloseReason == CloseReason.UserClosing)
             {
                 e.Cancel = true;
-                Hide();
-                if (trayIcon != null)
-                    trayIcon.Visible = true;
+                HideToTray();
             }
             else
             {
@@ -2001,6 +2051,7 @@ namespace VeriHash
                 {
                     trayIcon.Visible = false;
                     trayIcon.Dispose();
+                    trayIcon = null;
                 }
                 base.OnFormClosing(e);
             }
@@ -2012,12 +2063,11 @@ namespace VeriHash
             if (trayIcon == null) return;
             if (Globals.minimizeToTray && WindowState == FormWindowState.Minimized)
             {
-                Hide();
-                trayIcon.Visible = true;
+                HideToTray();
             }
             else if (WindowState == FormWindowState.Normal)
             {
-                trayIcon.Visible = false;
+                UpdateTrayIconVisibility();
             }
         }
     }

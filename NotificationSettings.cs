@@ -21,10 +21,101 @@ namespace VeriHash
         private FluentCard _webhookCard = null!;
         private FluentToggleSwitch _swWebhook = null!;
         private FluentTextBox _txtWebhookURL = null!;
+        private ComboBox _cbWebhookPreset = null!;
         private FluentTextBox _txtWebhookJSON = null!;
         private FluentTextBox _txtWebhookResponse = null!;
         private FluentButton _bTestWebhook = null!;
         private FluentBadge _badgeTestStatus = null!;
+
+        private sealed record WebhookPreset(string Name, string Template)
+        {
+            public override string ToString() => Name;
+        }
+
+        private static readonly WebhookPreset[] WebhookPresets =
+        {
+            new("Select a payload template...", string.Empty),
+            new("Default (Generic JSON)",
+@"{
+  ""timestamp"": ""{timestamp}"",
+  ""directory"": ""{directory}"",
+  ""summary"": ""{summary}"",
+  ""files"": {files}
+}"),
+            new("PagerDuty (Change Event v2)",
+@"{
+  ""routing_key"": ""YOUR_PAGERDUTY_INTEGRATION_KEY"",
+  ""payload"": {
+    ""summary"": ""VeriHash integrity change detected: {summary}"",
+    ""source"": ""{directory}"",
+    ""timestamp"": ""{timestamp}"",
+    ""custom_details"": {files}
+  }
+}"),
+            new("Microsoft Teams (Adaptive Card)",
+@"{
+  ""type"": ""message"",
+  ""attachments"": [
+    {
+      ""contentType"": ""application/vnd.microsoft.card.adaptive"",
+      ""content"": {
+        ""$schema"": ""http://adaptivecards.io/schemas/adaptive-card.json"",
+        ""type"": ""AdaptiveCard"",
+        ""version"": ""1.4"",
+        ""body"": [
+          {
+            ""type"": ""TextBlock"",
+            ""size"": ""Medium"",
+            ""weight"": ""Bolder"",
+            ""text"": ""VeriHash Integrity Alert""
+          },
+          {
+            ""type"": ""TextBlock"",
+            ""text"": ""{summary}"",
+            ""wrap"": true
+          },
+          {
+            ""type"": ""FactSet"",
+            ""facts"": [
+              { ""title"": ""Folder"", ""value"": ""{directory}"" },
+              { ""title"": ""Timestamp"", ""value"": ""{timestamp}"" }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}"),
+            new("Slack (Incoming Webhook)",
+@"{
+  ""text"": ""*VeriHash Integrity Alert*\nFolder: `{directory}`\n{summary}\nTime: {timestamp}""
+}"),
+            new("Discord (Webhook Embed)",
+@"{
+  ""username"": ""VeriHash"",
+  ""embeds"": [
+    {
+      ""title"": ""VeriHash Integrity Alert"",
+      ""description"": ""{summary}"",
+      ""color"": 15158332,
+      ""fields"": [
+        { ""name"": ""Monitored Folder"", ""value"": ""{directory}"", ""inline"": false },
+        { ""name"": ""Timestamp"", ""value"": ""{timestamp}"", ""inline"": false }
+      ]
+    }
+  ]
+}"),
+            new("Splunk HEC / SIEM Event",
+@"{
+  ""sourcetype"": ""verihash:fim"",
+  ""event"": {
+    ""timestamp"": ""{timestamp}"",
+    ""directory"": ""{directory}"",
+    ""summary"": ""{summary}"",
+    ""files"": {files}
+  }
+}")
+        };
 
         private FluentCard _grpcCard = null!;
         private FluentToggleSwitch _swGrpc = null!;
@@ -35,7 +126,9 @@ namespace VeriHash
         private FluentTextBox _txtGrpcResponse = null!;
         private FluentButton _bTestGrpc = null!;
         private FluentButton _bViewProto = null!;
+        private FluentInfoIconButton _bGrpcHelp = null!;
         private FluentBadge _badgeGrpcStatus = null!;
+        private readonly ToolTip _toolTip = new();
 
         private FluentButton _bOK = null!;
         private FluentButton _bCancel = null!;
@@ -258,20 +351,21 @@ namespace VeriHash
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 ColumnCount = 1,
-                RowCount = 8,
+                RowCount = 9,
                 Margin = Padding.Empty,
                 Padding = Padding.Empty,
                 BackColor = Color.Transparent
             };
             webhookLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));              // Toggle row
-            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));              // URL label
-            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));              // URL input
-            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));              // Payload label
-            webhookLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, DpiScale(84))); // Payload input
-            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));              // Test action row
-            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));              // Response label
-            webhookLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, DpiScale(74))); // Response output
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));               // 0: Toggle row
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));               // 1: URL label
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));               // 2: URL input
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));               // 3: Preset picker row
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));               // 4: Payload label
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, DpiScale(124))); // 5: Payload input
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));               // 6: Test action row
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));               // 7: Response label
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, DpiScale(74))); // 8: Response output
 
             var webhookHeader = CreateToggleHeaderRow(
                 "Webhook Alerts",
@@ -308,6 +402,49 @@ namespace VeriHash
             };
             webhookLayout.Controls.Add(_txtWebhookURL, 0, 2);
 
+            // Row 3: Common payload preset dropdown
+            var presetRow = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = new Padding(0, 0, 0, DpiScale(8)),
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            presetRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            presetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            presetRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            var lblPreset = CreateLabel("Payload Preset", Windows11Theme.CaptionStrong, true);
+            lblPreset.Anchor = AnchorStyles.Left;
+            lblPreset.Margin = new Padding(0, DpiScale(4), DpiScale(12), DpiScale(4));
+
+            _cbWebhookPreset = new ComboBox
+            {
+                Dock = DockStyle.Fill,
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                FlatStyle = FlatStyle.Flat,
+                Font = Windows11Theme.Body,
+                Margin = Padding.Empty
+            };
+            _cbWebhookPreset.Items.AddRange(WebhookPresets);
+            _cbWebhookPreset.SelectedIndex = 0;
+            _cbWebhookPreset.SelectedIndexChanged += (_, _) =>
+            {
+                if (_isPopulating) return;
+                if (_cbWebhookPreset.SelectedItem is WebhookPreset preset && !string.IsNullOrEmpty(preset.Template))
+                {
+                    _txtWebhookJSON.Text = preset.Template;
+                }
+            };
+
+            presetRow.Controls.Add(lblPreset, 0, 0);
+            presetRow.Controls.Add(_cbWebhookPreset, 1, 0);
+            webhookLayout.Controls.Add(presetRow, 0, 3);
+
             var payloadHeader = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
@@ -325,12 +462,12 @@ namespace VeriHash
 
             var lblPayload = CreateLabel("JSON Payload Template", Windows11Theme.CaptionStrong, true);
             lblPayload.Anchor = AnchorStyles.Left;
-            var lblTokens = CreateLabel("Tokens: {timestamp}, {files}", Windows11Theme.Caption, false);
+            var lblTokens = CreateLabel("Tokens: {timestamp}, {directory}, {summary}, {files}", Windows11Theme.Caption, false);
             lblTokens.Anchor = AnchorStyles.Right;
 
             payloadHeader.Controls.Add(lblPayload, 0, 0);
             payloadHeader.Controls.Add(lblTokens, 1, 0);
-            webhookLayout.Controls.Add(payloadHeader, 0, 3);
+            webhookLayout.Controls.Add(payloadHeader, 0, 4);
 
             _txtWebhookJSON = new FluentTextBox
             {
@@ -339,7 +476,7 @@ namespace VeriHash
                 UseMonospace = true,
                 Margin = new Padding(0, 0, 0, DpiScale(8))
             };
-            webhookLayout.Controls.Add(_txtWebhookJSON, 0, 4);
+            webhookLayout.Controls.Add(_txtWebhookJSON, 0, 5);
 
             var testRow = new FlowLayoutPanel
             {
@@ -374,11 +511,11 @@ namespace VeriHash
 
             testRow.Controls.Add(_bTestWebhook);
             testRow.Controls.Add(_badgeTestStatus);
-            webhookLayout.Controls.Add(testRow, 0, 5);
+            webhookLayout.Controls.Add(testRow, 0, 6);
 
             var lblResponse = CreateLabel("Response", Windows11Theme.CaptionStrong, true);
             lblResponse.Margin = new Padding(0, 0, 0, DpiScale(4));
-            webhookLayout.Controls.Add(lblResponse, 0, 6);
+            webhookLayout.Controls.Add(lblResponse, 0, 7);
 
             _txtWebhookResponse = new FluentTextBox
             {
@@ -389,7 +526,7 @@ namespace VeriHash
                 PlaceholderText = "Run 'Test Webhook' to verify connectivity and inspect the server response...",
                 Margin = Padding.Empty
             };
-            webhookLayout.Controls.Add(_txtWebhookResponse, 0, 7);
+            webhookLayout.Controls.Add(_txtWebhookResponse, 0, 8);
 
             _webhookCard.Controls.Add(webhookLayout);
 
@@ -419,12 +556,60 @@ namespace VeriHash
                 grpcLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             grpcLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, DpiScale(74))); // gRPC response
 
-            var grpcHeader = CreateToggleHeaderRow(
+            var grpcHeader = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = new Padding(0, 0, 0, DpiScale(10)),
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            grpcHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            grpcHeader.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            grpcHeader.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            var grpcTitleStack = CreateTitleDescStack(
                 "gRPC Alerts (HTTP/2 + Protobuf)",
-                "Send structured integrity alert messages over HTTP/2 to a remote gRPC server",
-                out _swGrpc
+                "Send structured integrity alert messages over HTTP/2 to a remote gRPC server"
             );
+
+            var grpcHeaderControls = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                WrapContents = false,
+                FlowDirection = FlowDirection.LeftToRight,
+                Anchor = AnchorStyles.Right,
+                Margin = new Padding(DpiScale(12), 0, 0, 0),
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+
+            int helpSize = DpiScale(28);
+            _bGrpcHelp = new FluentInfoIconButton
+            {
+                Size = new Size(helpSize, helpSize),
+                Anchor = AnchorStyles.Left,
+                Margin = new Padding(0, 0, DpiScale(8), 0)
+            };
+            _bGrpcHelp.Click += (_, _) => ShowGrpcHelpDialog();
+            _toolTip.SetToolTip(_bGrpcHelp, "How to configure gRPC notifications");
+
+            _swGrpc = new FluentToggleSwitch
+            {
+                Anchor = AnchorStyles.Left,
+                Margin = Padding.Empty
+            };
             _swGrpc.CheckedChanged += (_, _) => UpdateEnabledStates();
+
+            grpcHeaderControls.Controls.Add(_bGrpcHelp);
+            grpcHeaderControls.Controls.Add(_swGrpc);
+
+            grpcHeader.Controls.Add(grpcTitleStack, 0, 0);
+            grpcHeader.Controls.Add(grpcHeaderControls, 1, 0);
             grpcLayout.Controls.Add(grpcHeader, 0, 0);
 
             var lblGrpcEndpoint = CreateLabel("gRPC Server Endpoint", Windows11Theme.CaptionStrong, true);
@@ -749,6 +934,9 @@ namespace VeriHash
             foreach (var lbl in _secondaryLabels)
                 lbl.ForeColor = palette.TextSecondary;
 
+            _cbWebhookPreset.BackColor = palette.InputBackground;
+            _cbWebhookPreset.ForeColor = palette.TextPrimary;
+
             _txtWebhookURL.ApplyTheme();
             _txtWebhookJSON.ApplyTheme();
             _txtWebhookResponse.ApplyTheme();
@@ -792,6 +980,7 @@ namespace VeriHash
             _webhookCard.Enabled = masterOn;
             bool webhookOn = masterOn && _swWebhook.Checked;
             _txtWebhookURL.Enabled = webhookOn;
+            _cbWebhookPreset.Enabled = webhookOn;
             _txtWebhookJSON.Enabled = webhookOn;
             _bTestWebhook.Enabled = webhookOn;
 
@@ -804,7 +993,7 @@ namespace VeriHash
             {
                 if (_badgeTestStatus.Text == "Disabled" || _badgeTestStatus.Text == "Test required")
                 {
-                    _badgeTestStatus.Text = "Configured";
+                    _badgeTestStatus.Text = "Enabled";
                     _badgeTestStatus.Tone = FluentBadgeTone.Success;
                 }
             }
@@ -824,6 +1013,7 @@ namespace VeriHash
             _txtGrpcAuthToken.Enabled = grpcOn;
             _bTestGrpc.Enabled = grpcOn && grpcEndpointValid;
             _bViewProto.Enabled = grpcOn;
+            _bGrpcHelp.Enabled = masterOn;
 
             if (!grpcOn)
             {
@@ -844,7 +1034,7 @@ namespace VeriHash
                      _badgeGrpcStatus.Text == "Endpoint required" ||
                      _badgeGrpcStatus.Text == "Invalid endpoint")
             {
-                _badgeGrpcStatus.Text = "Ready";
+                _badgeGrpcStatus.Text = "Enabled";
                 _badgeGrpcStatus.Tone = FluentBadgeTone.Success;
             }
 
@@ -946,9 +1136,14 @@ namespace VeriHash
 
             try
             {
-                string renderedPayload = payload
-                    .Replace("{timestamp}", DateTime.UtcNow.ToString("o"))
-                    .Replace("{files}", "{\"added\":[],\"changed\":[\"verihash-test.txt\"],\"renamed\":[],\"deleted\":[]}");
+                string renderedPayload = Globals.RenderWebhookPayload(
+                    payload,
+                    Globals.directoryToCheck ?? "C:\\MonitoredFolder",
+                    added: Array.Empty<string>(),
+                    changed: new[] { "verihash-test.txt" },
+                    renamed: Array.Empty<RenamedFile>(),
+                    deleted: Array.Empty<string>()
+                );
 
                 using var content = new StringContent(renderedPayload, Encoding.UTF8, "application/json");
                 using var response = await Globals.SharedHttpClient.PostAsync(parsedUri, content);
@@ -983,6 +1178,252 @@ namespace VeriHash
             {
                 _bTestWebhook.Enabled = _swUseNotifications.Checked && _swWebhook.Checked;
             }
+        }
+
+        private void ShowGrpcHelpDialog()
+        {
+            var palette = Windows11Theme.Current;
+
+            using var dlg = new Form
+            {
+                Text = "How to Configure gRPC Notifications",
+                AutoScaleDimensions = new SizeF(96F, 96F),
+                AutoScaleMode = AutoScaleMode.Dpi,
+                ClientSize = new Size(DpiScale(580), DpiScale(440)),
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+                MaximizeBox = false,
+                MinimizeBox = false,
+                ShowInTaskbar = false,
+                StartPosition = FormStartPosition.CenterParent,
+                BackColor = palette.WindowBackground
+            };
+            dlg.HandleCreated += (_, _) => Windows11Theme.ApplyWindowChrome(dlg);
+
+            var layout = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 3,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            // Header
+            var header = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 1,
+                RowCount = 2,
+                Padding = new Padding(DpiScale(22), DpiScale(16), DpiScale(22), DpiScale(8)),
+                Margin = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            header.Controls.Add(new Label
+            {
+                AutoSize = true,
+                Text = "New to gRPC? Setup Guide",
+                Font = Windows11Theme.Title,
+                ForeColor = palette.TextPrimary,
+                BackColor = Color.Transparent,
+                Margin = new Padding(0, 0, 0, DpiScale(4))
+            }, 0, 0);
+
+            header.Controls.Add(new Label
+            {
+                AutoSize = true,
+                Text = "A quick overview of gRPC notifications and how to connect VeriHash to your server.",
+                Font = Windows11Theme.Body,
+                ForeColor = palette.TextSecondary,
+                BackColor = Color.Transparent,
+                Margin = Padding.Empty
+            }, 0, 1);
+
+            // Body
+            var bodyWrap = new Panel
+            {
+                Dock = DockStyle.Fill,
+                AutoScroll = true,
+                Padding = new Padding(DpiScale(22), DpiScale(6), DpiScale(22), DpiScale(12)),
+                BackColor = Color.Transparent
+            };
+
+            var infoCard = new FluentCard
+            {
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                CustomFillColor = palette.AccentSubtleFill,
+                CustomBorderColor = palette.CardBorder,
+                CornerRadius = 8,
+                Padding = new Padding(DpiScale(16), DpiScale(14), DpiScale(16), DpiScale(14))
+            };
+            infoCard.Paint += (_, pe) =>
+            {
+                pe.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                var barRect = new RectangleF(1f, 10f, DpiScale(3), infoCard.Height - 20f);
+                using var barPath = Windows11Theme.CreateRoundedRectPath(barRect, DpiScale(2));
+                using var barBrush = new SolidBrush(palette.Accent);
+                pe.Graphics.FillPath(barBrush, barPath);
+            };
+
+            var infoGrid = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = Padding.Empty,
+                Padding = new Padding(DpiScale(4), 0, 0, 0),
+                BackColor = Color.Transparent
+            };
+            infoGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            infoGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            infoGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            var infoIcon = new Panel
+            {
+                Size = new Size(DpiScale(22), DpiScale(22)),
+                Margin = new Padding(0, DpiScale(1), DpiScale(12), 0),
+                BackColor = Color.Transparent
+            };
+            infoIcon.Paint += (_, pe) =>
+            {
+                var g = pe.Graphics;
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                var circle = new RectangleF(1f, 1f, infoIcon.Width - 2.5f, infoIcon.Height - 2.5f);
+                using var fillBrush = new SolidBrush(palette.Accent);
+                g.FillEllipse(fillBrush, circle);
+                TextRenderer.DrawText(
+                    g,
+                    "i",
+                    Windows11Theme.CaptionStrong,
+                    infoIcon.ClientRectangle,
+                    palette.AccentText,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter
+                );
+            };
+
+            var textStack = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 1,
+                RowCount = 6,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            textStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            for (int r = 0; r < 6; r++)
+                textStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            int maxW = DpiScale(450);
+
+            Label MakeInfoLine(string text, Font font, Color color, int bottomSpace) => new()
+            {
+                AutoSize = true,
+                MaximumSize = new Size(maxW, 0),
+                Text = text,
+                Font = font,
+                ForeColor = color,
+                BackColor = Color.Transparent,
+                Margin = new Padding(0, 0, 0, DpiScale(bottomSpace))
+            };
+
+            textStack.Controls.Add(MakeInfoLine("What is gRPC?", Windows11Theme.BodyStrong, palette.TextPrimary, 4), 0, 0);
+            textStack.Controls.Add(MakeInfoLine(
+                "gRPC is a fast, structured way for VeriHash to send file-change alerts directly to another application or monitoring server over HTTP/2 — similar to a webhook, but using a compact binary message format (Protobuf) instead of JSON.",
+                Windows11Theme.Body, palette.TextSecondary, 10), 0, 1);
+            textStack.Controls.Add(MakeInfoLine(
+                "1. Server Endpoint — Enter the address of your receiving gRPC server (for example, https://alerts.company.com:5001 for encrypted TLS, or http://localhost:5000 for local testing).",
+                Windows11Theme.Body, palette.TextPrimary, 6), 0, 2);
+            textStack.Controls.Add(MakeInfoLine(
+                "2. Service & Method Names — Keep Package & Service Name (verihash.v1.AlertService) and RPC Method Name (SendFileAlert) at their defaults unless your server uses custom names.",
+                Windows11Theme.Body, palette.TextPrimary, 6), 0, 3);
+            textStack.Controls.Add(MakeInfoLine(
+                "3. Share the Schema — Click 'View / Export Schema...' to copy or save the .proto file so your developer or server knows the exact alert fields VeriHash sends.",
+                Windows11Theme.Body, palette.TextPrimary, 6), 0, 4);
+            textStack.Controls.Add(MakeInfoLine(
+                "4. Authenticate & Test — If your server requires a token, paste it in Bearer Token, then click 'Test gRPC'. A status of 'OK (gRPC 0)' confirms the connection works.",
+                Windows11Theme.Body, palette.TextPrimary, 0), 0, 5);
+
+            infoGrid.Controls.Add(infoIcon, 0, 0);
+            infoGrid.Controls.Add(textStack, 1, 0);
+            infoCard.Controls.Add(infoGrid);
+            bodyWrap.Controls.Add(infoCard);
+
+            // Footer
+            int btnH = DpiScale(34);
+            var footer = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                MinimumSize = new Size(0, btnH + DpiScale(24)),
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = Padding.Empty,
+                Padding = new Padding(DpiScale(22), DpiScale(12), DpiScale(22), DpiScale(12)),
+                BackColor = palette.FooterBackground
+            };
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            footer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            footer.Paint += (_, pe) =>
+            {
+                using var pen = new Pen(Windows11Theme.Current.SubtleDivider, 1f);
+                pe.Graphics.DrawLine(pen, 0, 0, footer.Width, 0);
+            };
+
+            var btnSchema = new FluentButton
+            {
+                Text = "View / Export Schema...",
+                Variant = FluentButtonVariant.Secondary,
+                Anchor = AnchorStyles.Left,
+                Margin = Padding.Empty
+            };
+            btnSchema.FitToText(minHeight: btnH);
+            btnSchema.Click += (_, _) =>
+            {
+                string proto = GrpcAlertClient.GenerateProtoDefinition(_txtGrpcServiceName.Text, _txtGrpcMethodName.Text);
+                ShowProtoSchemaDialog(proto);
+            };
+
+            var btnClose = new FluentButton
+            {
+                Text = "Close",
+                Variant = FluentButtonVariant.Primary,
+                Anchor = AnchorStyles.Right,
+                Margin = Padding.Empty
+            };
+            btnClose.FitToText(minWidth: DpiScale(88), minHeight: btnH);
+            btnClose.Click += (_, _) => dlg.Close();
+
+            footer.Controls.Add(btnSchema, 0, 0);
+            footer.Controls.Add(btnClose, 1, 0);
+
+            dlg.AcceptButton = btnClose;
+            dlg.CancelButton = btnClose;
+
+            layout.Controls.Add(header, 0, 0);
+            layout.Controls.Add(bodyWrap, 0, 1);
+            layout.Controls.Add(footer, 0, 2);
+            dlg.Controls.Add(layout);
+
+            dlg.ShowDialog(this);
         }
 
         private void bViewProto_Click(object? sender, EventArgs e)

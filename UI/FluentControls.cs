@@ -275,6 +275,118 @@ namespace VeriHash.UI
     }
 
     /// <summary>
+    /// Compact circular Windows 11 Fluent info/help icon button.
+    /// </summary>
+    public class FluentInfoIconButton : Control
+    {
+        private bool _isHovered;
+        private bool _isPressed;
+
+        public FluentInfoIconButton()
+        {
+            SetStyle(ControlStyles.Opaque, false);
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.Selectable |
+                     ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+            Size = new Size(28, 28);
+            Cursor = Cursors.Hand;
+            BackColor = Color.Transparent;
+            Font = Windows11Theme.CaptionStrong;
+        }
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            _isHovered = true;
+            Invalidate();
+            base.OnMouseEnter(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            _isHovered = false;
+            _isPressed = false;
+            Invalidate();
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left && Enabled)
+            {
+                _isPressed = true;
+                Focus();
+                Invalidate();
+            }
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            _isPressed = false;
+            Invalidate();
+            base.OnMouseUp(e);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (Enabled && (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter))
+            {
+                OnClick(EventArgs.Empty);
+                e.Handled = true;
+            }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnEnabledChanged(EventArgs e)
+        {
+            base.OnEnabledChanged(e);
+            Cursor = Enabled ? Cursors.Hand : Cursors.Default;
+            Invalidate();
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs pevent)
+        {
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(FluentButton.ResolveParentSurfaceColor(this));
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+            var palette = Windows11Theme.Current;
+
+            if (Enabled && (_isHovered || _isPressed))
+            {
+                var hoverRect = new RectangleF(1f, 1f, Width - 2.5f, Height - 2.5f);
+                using var hoverBrush = new SolidBrush(_isPressed ? palette.SubtlePressed : palette.SubtleHover);
+                g.FillEllipse(hoverBrush, hoverRect);
+            }
+
+            float pad = Math.Max(4f, Width * 0.16f);
+            var ringRect = new RectangleF(pad, pad, Width - pad * 2f, Height - pad * 2f);
+            Color fg = !Enabled
+                ? palette.TextDisabled
+                : (_isHovered || _isPressed ? palette.Accent : palette.TextSecondary);
+
+            using (var pen = new Pen(fg, 1.4f))
+            {
+                g.DrawEllipse(pen, ringRect);
+            }
+
+            TextRenderer.DrawText(
+                g,
+                "i",
+                Font,
+                Rectangle.Round(ringRect),
+                fg,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter
+            );
+        }
+    }
+
+    /// <summary>
     /// Windows 11 pill toggle switch control.
     /// </summary>
     public class FluentToggleSwitch : Control

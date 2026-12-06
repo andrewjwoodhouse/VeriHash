@@ -103,7 +103,7 @@ Click **OK** to validate and persist all changes.
 ### 2. Notifications, Webhooks & gRPC (`Notifications`)
 - **Enable Notifications:** Turns all notification channels on or off.
 - **Desktop Notifications:** Toggle Windows 11 desktop popup alerts when minimized or in the system tray, and click **Test Desktop Notification** to preview an alert immediately.
-- **Webhook Alerts:** Toggle webhooks, enter a valid `http://` or `https://` endpoint URL, customize the JSON payload template, and click **Test Webhook** to verify connectivity.
+- **Webhook Alerts:** Toggle webhooks, enter a valid `http://` or `https://` endpoint URL, pick a built-in **Payload Preset** (**Default**, **PagerDuty Change Event v2**, **Microsoft Teams Adaptive Card**, **Slack**, **Discord**, or **Splunk HEC / SIEM**) or customize the JSON template (`{timestamp}`, `{directory}`, `{summary}`, `{files}`), and click **Test Webhook** to verify connectivity.
 - **gRPC Alerts (HTTP/2 + Protobuf):** Toggle gRPC alerts, enter your gRPC server endpoint (`https://host:5001` or `http://localhost:5000` for cleartext h2c), service method path (default `/verihash.v1.AlertService/SendFileAlert`), and optional Bearer token, then click **Test gRPC** to send a sample `FileAlertRequest` and inspect `grpc-status` and the decoded `FileAlertResponse`.
 
 **Default Webhook Payload Template:**
@@ -134,6 +134,7 @@ When changes are detected, `{files}` expands to:
 | :--- | :--- |
 | `F5` / **Scan Now** | Run an immediate integrity check |
 | `Ctrl+,` / **Settings** | Open the Settings dialog |
+| `Ctrl+Q` / **Exit** | Exit VeriHash cleanly (prompts for confirmation if monitoring is active) |
 | **Open Folder** | Open the monitored folder in File Explorer |
 | **Export Report** | Save the current Activity & Alerts feed with scan metadata to a `.txt` report |
 | **Open Log File** | Open the persistent log file in Notepad |

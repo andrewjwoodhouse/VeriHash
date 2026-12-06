@@ -197,6 +197,50 @@ namespace VeriHash
         }
 
         /// <summary>
+        /// Renders a webhook JSON payload template with properly JSON-escaped tokens:
+        /// {timestamp}, {directory}, {summary}, and {files}.
+        /// </summary>
+        public static string RenderWebhookPayload(
+            string? template,
+            string? directory,
+            IReadOnlyList<string> added,
+            IReadOnlyList<string> changed,
+            IReadOnlyList<RenamedFile> renamed,
+            IReadOnlyList<string> deleted)
+        {
+            string timestamp = DateTime.UtcNow.ToString("o");
+            var filesSummary = new
+            {
+                added,
+                changed,
+                renamed = renamed.Select(r => new { from = r.From, to = r.To }).ToList(),
+                deleted
+            };
+            string filesJson = JsonSerializer.Serialize(filesSummary);
+
+            var summaryParts = new List<string>();
+            if (added.Count > 0) summaryParts.Add($"Added ({added.Count}): {string.Join(", ", added)}");
+            if (changed.Count > 0) summaryParts.Add($"Modified ({changed.Count}): {string.Join(", ", changed)}");
+            if (renamed.Count > 0) summaryParts.Add($"Renamed ({renamed.Count}): {string.Join(", ", renamed.Select(r => $"{r.From} -> {r.To}"))}");
+            if (deleted.Count > 0) summaryParts.Add($"Deleted ({deleted.Count}): {string.Join(", ", deleted)}");
+            string summaryText = summaryParts.Count > 0 ? string.Join(" | ", summaryParts) : "No file changes detected.";
+
+            string encodedTimestamp = JsonEncodedText.Encode(timestamp).ToString();
+            string encodedDirectory = JsonEncodedText.Encode(directory ?? string.Empty).ToString();
+            string encodedSummary = JsonEncodedText.Encode(summaryText).ToString();
+
+            string effectiveTemplate = string.IsNullOrWhiteSpace(template)
+                ? "{\"timestamp\":\"{timestamp}\",\"directory\":\"{directory}\",\"summary\":\"{summary}\",\"files\":{files}}"
+                : template;
+
+            return effectiveTemplate
+                .Replace("{timestamp}", encodedTimestamp)
+                .Replace("{directory}", encodedDirectory)
+                .Replace("{summary}", encodedSummary)
+                .Replace("{files}", filesJson);
+        }
+
+        /// <summary>
         /// Sends a webhook notification using the configured payload template when notifications and webhooks are enabled.
         /// </summary>
         public static async Task<(bool Sent, string StatusMessage)> SendWebhookAlertAsync(
@@ -209,23 +253,14 @@ namespace VeriHash
             if (!useNotifications || !useWebhooks || string.IsNullOrWhiteSpace(webhookURL))
                 return (false, "Webhook disabled");
 
-            string timestamp = DateTime.UtcNow.ToString("o");
-            var filesSummary = new
-            {
+            string jsonPayload = RenderWebhookPayload(
+                webhookPayloadTemplate,
+                directoryToCheck,
                 added,
                 changed,
-                renamed = renamed.Select(r => new { from = r.From, to = r.To }).ToList(),
+                renamed,
                 deleted
-            };
-            string filesJson = JsonSerializer.Serialize(filesSummary);
-
-            string template = string.IsNullOrWhiteSpace(webhookPayloadTemplate)
-                ? "{\"timestamp\":\"{timestamp}\",\"files\":{files}}"
-                : webhookPayloadTemplate;
-
-            string jsonPayload = template
-                .Replace("{timestamp}", timestamp)
-                .Replace("{files}", filesJson);
+            );
 
             // Validate rendered JSON; fall back to clean structured JSON if user template produced invalid JSON
             try
@@ -236,9 +271,16 @@ namespace VeriHash
             {
                 jsonPayload = JsonSerializer.Serialize(new
                 {
-                    timestamp,
+                    timestamp = DateTime.UtcNow.ToString("o"),
+                    directory = directoryToCheck ?? string.Empty,
                     alert = deleted.Count > 0 ? "FileDeleted" : renamed.Count > 0 && changed.Count == 0 && added.Count == 0 ? "FileRenamed" : "FileChangeAlert",
-                    files = filesSummary
+                    files = new
+                    {
+                        added,
+                        changed,
+                        renamed = renamed.Select(r => new { from = r.From, to = r.To }).ToList(),
+                        deleted
+                    }
                 });
             }
 
