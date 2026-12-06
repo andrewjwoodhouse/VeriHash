@@ -313,4 +313,4 @@ VeriHash/
 
 ## License
 
-Copyright &copy; 2025 Andrew Woodhouse. Licensed under the **MIT License**.
+Copyright &copy; 2026 Andrew Woodhouse. Licensed under the **[MIT License](LICENSE.txt)**.
