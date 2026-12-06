@@ -1641,8 +1641,12 @@ namespace VeriHash
                 {
                     if (IsDisposed) return;
 
-                    foreach (var err in scanErrors)
-                        AppendConsoleLine($"Warning: {err}", ConsoleLevel.Error);
+                    const int maxConsoleWarnings = 25;
+                    int shownWarnings = Math.Min(scanErrors.Count, maxConsoleWarnings);
+                    for (int i = 0; i < shownWarnings; i++)
+                        AppendConsoleLine($"Warning: {scanErrors[i]}", ConsoleLevel.Error);
+                    if (scanErrors.Count > maxConsoleWarnings)
+                        AppendConsoleLine($"…and {scanErrors.Count - maxConsoleWarnings:N0} more warning(s) (open log file for full list).", ConsoleLevel.Muted);
 
                     if (initialRelativeFiles != null)
                     {
@@ -1660,30 +1664,36 @@ namespace VeriHash
                     }
                     else if (totalChanges > 0)
                     {
+                        const int maxConsoleEntriesPerCategory = 50;
+                        static string FormatConsoleCategory(string label, IReadOnlyList<string> items)
+                        {
+                            if (items.Count <= maxConsoleEntriesPerCategory)
+                                return $"{label} ({items.Count}): {string.Join(", ", items)}";
+                            int extra = items.Count - maxConsoleEntriesPerCategory;
+                            return $"{label} ({items.Count:N0}): {string.Join(", ", items.Take(maxConsoleEntriesPerCategory))} …and {extra:N0} more (open log file for full list)";
+                        }
+
                         var summaryLines = new StringBuilder();
                         if (addedFiles.Count > 0)
                         {
-                            string line = $"Added ({addedFiles.Count}): {string.Join(", ", addedFiles)}";
-                            AppendConsoleLine(line, ConsoleLevel.Warning);
-                            summaryLines.AppendLine(line);
+                            AppendConsoleLine(FormatConsoleCategory("Added", addedFiles), ConsoleLevel.Warning);
+                            summaryLines.AppendLine($"Added ({addedFiles.Count}): {string.Join(", ", addedFiles)}");
                         }
                         if (modifiedFiles.Count > 0)
                         {
-                            string line = $"Modified ({modifiedFiles.Count}): {string.Join(", ", modifiedFiles)}";
-                            AppendConsoleLine(line, ConsoleLevel.Warning);
-                            summaryLines.AppendLine(line);
+                            AppendConsoleLine(FormatConsoleCategory("Modified", modifiedFiles), ConsoleLevel.Warning);
+                            summaryLines.AppendLine($"Modified ({modifiedFiles.Count}): {string.Join(", ", modifiedFiles)}");
                         }
                         if (renamedFiles.Count > 0)
                         {
-                            string line = $"Renamed ({renamedFiles.Count}): {string.Join(", ", renamedFiles.Select(r => $"{r.From} -> {r.To}"))}";
-                            AppendConsoleLine(line, ConsoleLevel.Warning);
-                            summaryLines.AppendLine(line);
+                            var renamedStrings = renamedFiles.Select(r => $"{r.From} -> {r.To}").ToList();
+                            AppendConsoleLine(FormatConsoleCategory("Renamed", renamedStrings), ConsoleLevel.Warning);
+                            summaryLines.AppendLine($"Renamed ({renamedFiles.Count}): {string.Join(", ", renamedStrings)}");
                         }
                         if (deletedFiles.Count > 0)
                         {
-                            string line = $"Deleted ({deletedFiles.Count}): {string.Join(", ", deletedFiles)}";
-                            AppendConsoleLine(line, ConsoleLevel.Error);
-                            summaryLines.AppendLine(line);
+                            AppendConsoleLine(FormatConsoleCategory("Deleted", deletedFiles), ConsoleLevel.Error);
+                            summaryLines.AppendLine($"Deleted ({deletedFiles.Count}): {string.Join(", ", deletedFiles)}");
                         }
 
                         if (webhookResult.HasValue)
@@ -1743,6 +1753,8 @@ namespace VeriHash
 
                                 string tipBody = string.Join(", ", counts) +
                                     (previewNames.Count > 0 ? $"\n{string.Join(", ", previewNames)}" : string.Empty);
+                                if (tipBody.Length > 240)
+                                    tipBody = tipBody[..237].TrimEnd(' ', ',') + "...";
 
                                 trayIcon.ShowBalloonTip(
                                     6000,
