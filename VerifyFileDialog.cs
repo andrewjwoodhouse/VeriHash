@@ -27,7 +27,7 @@ namespace VeriHash
 
         private FluentTextBox _txtExpectedHash = null!;
         private FluentBadge _badgeVerifyResult = null!;
-        private Panel _footerPanel = null!;
+        private TableLayoutPanel _footerPanel = null!;
 
         private readonly List<Label> _primaryLabels = new();
         private readonly List<Label> _secondaryLabels = new();
@@ -272,13 +272,21 @@ namespace VeriHash
             bodyScroll.Controls.Add(bodyStack);
 
             // Footer
-            _footerPanel = new Panel
+            int footerBtnH = DpiScale(36);
+            _footerPanel = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                MinimumSize = new Size(0, footerBtnH + DpiScale(24)),
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = Padding.Empty,
                 Padding = new Padding(DpiScale(24), DpiScale(12), DpiScale(24), DpiScale(12))
             };
+            _footerPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            _footerPanel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            _footerPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             _footerPanel.Paint += (_, e) =>
             {
                 using var pen = new Pen(Windows11Theme.Current.SubtleDivider, 1f);
@@ -289,11 +297,12 @@ namespace VeriHash
             {
                 Text = "Close",
                 Variant = FluentButtonVariant.Secondary,
-                Dock = DockStyle.Right
+                Anchor = AnchorStyles.Right,
+                Margin = Padding.Empty
             };
-            btnClose.FitToText(minWidth: DpiScale(92), minHeight: DpiScale(36));
+            btnClose.FitToText(minWidth: DpiScale(92), minHeight: footerBtnH);
             btnClose.Click += (_, _) => Close();
-            _footerPanel.Controls.Add(btnClose);
+            _footerPanel.Controls.Add(btnClose, 1, 0);
 
             CancelButton = btnClose;
 

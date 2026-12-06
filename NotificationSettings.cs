@@ -21,7 +21,7 @@ namespace VeriHash
         private FluentBadge _badgeTestStatus = null!;
         private FluentButton _bOK = null!;
         private FluentButton _bCancel = null!;
-        private Panel _footerPanel = null!;
+        private TableLayoutPanel _footerPanel = null!;
 
         private readonly List<Label> _primaryLabels = new();
         private readonly List<Label> _secondaryLabels = new();
@@ -311,13 +311,21 @@ namespace VeriHash
             bodyLayout.Controls.Add(_webhookCard, 0, 1);
 
             // Sticky Bottom Action Bar
-            _footerPanel = new Panel
+            int footerBtnH = DpiScale(36);
+            _footerPanel = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                MinimumSize = new Size(0, footerBtnH + DpiScale(24)),
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = Padding.Empty,
                 Padding = new Padding(DpiScale(24), DpiScale(12), DpiScale(24), DpiScale(12))
             };
+            _footerPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            _footerPanel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            _footerPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             _footerPanel.Paint += (_, e) =>
             {
                 using var pen = new Pen(Windows11Theme.Current.SubtleDivider, 1f);
@@ -326,16 +334,16 @@ namespace VeriHash
 
             var footerButtons = new FlowLayoutPanel
             {
-                Dock = DockStyle.Right,
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 WrapContents = false,
+                FlowDirection = FlowDirection.LeftToRight,
+                Anchor = AnchorStyles.Right,
                 Margin = Padding.Empty,
                 Padding = Padding.Empty,
                 BackColor = Color.Transparent
             };
 
-            int footerBtnH = DpiScale(36);
             _bCancel = new FluentButton
             {
                 Text = "Cancel",
@@ -347,16 +355,16 @@ namespace VeriHash
 
             _bOK = new FluentButton
             {
-                Text = "Save Changes",
+                Text = "OK",
                 Variant = FluentButtonVariant.Primary,
                 Margin = Padding.Empty
             };
-            _bOK.FitToText(minWidth: DpiScale(124), minHeight: footerBtnH);
+            _bOK.FitToText(minWidth: DpiScale(104), minHeight: footerBtnH);
             _bOK.Click += bOK_Click;
 
             footerButtons.Controls.Add(_bCancel);
             footerButtons.Controls.Add(_bOK);
-            _footerPanel.Controls.Add(footerButtons);
+            _footerPanel.Controls.Add(footerButtons, 1, 0);
 
             AcceptButton = _bOK;
             CancelButton = _bCancel;
