@@ -25,7 +25,8 @@ namespace VeriHash
         public static string? directoryToCheck;
         public static string? logFilename;
         public static string webhookURL = "";
-        public static bool useNotifications = false;
+        public static bool useNotifications = true;
+        public static bool useDesktopNotifications = true;
         public static bool useWebhooks = false;
         public static string webhookPayloadTemplate = "{\"timestamp\":\"{timestamp}\",\"files\":{files}}";
         public static bool minimizeToTray = true;
@@ -61,6 +62,7 @@ namespace VeriHash
                 ? "SHA512"
                 : Properties.Settings.Default.HASHTYPE;
             useNotifications = Properties.Settings.Default.useNotifications;
+            useDesktopNotifications = Properties.Settings.Default.useDesktopNotifications;
             useWebhooks = Properties.Settings.Default.useWebhooks;
             webhookURL = Properties.Settings.Default.webhookUrl ?? string.Empty;
             if (!string.IsNullOrWhiteSpace(Properties.Settings.Default.webhookPayloadTemplate))

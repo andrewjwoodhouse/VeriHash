@@ -1075,14 +1075,22 @@ namespace VeriHash
             _lblOutputFormatValue.Text = string.IsNullOrWhiteSpace(Globals.hashOutputFormat) ? "JSON" : Globals.hashOutputFormat;
             _lblSubfoldersValue.Text = Globals.includeSubdirectories ? "Including subfolders" : "Top-level only";
 
-            if (Globals.useNotifications && Globals.useWebhooks && !string.IsNullOrWhiteSpace(Globals.webhookURL))
+            bool webhookReady = Globals.useNotifications && Globals.useWebhooks && !string.IsNullOrWhiteSpace(Globals.webhookURL);
+            bool desktopReady = Globals.useNotifications && Globals.useDesktopNotifications;
+
+            if (desktopReady && webhookReady)
             {
-                _badgeNotificationStatus.Text = "Webhook Active";
+                _badgeNotificationStatus.Text = "Desktop + Webhook";
                 _badgeNotificationStatus.Tone = FluentBadgeTone.Success;
             }
-            else if (Globals.useNotifications)
+            else if (webhookReady)
             {
-                _badgeNotificationStatus.Text = "Tray Alerts On";
+                _badgeNotificationStatus.Text = "Webhook Only";
+                _badgeNotificationStatus.Tone = FluentBadgeTone.Success;
+            }
+            else if (desktopReady)
+            {
+                _badgeNotificationStatus.Text = "Desktop Alerts";
                 _badgeNotificationStatus.Tone = FluentBadgeTone.Accent;
             }
             else
@@ -1613,9 +1621,9 @@ namespace VeriHash
                         _badgeLastResult.Tone = FluentBadgeTone.Danger;
                         LogError(summaryLines.ToString().TrimEnd());
 
-                        // Show a clear desktop notification whenever the app is minimized or hidden in the system tray
+                        // Show a clear desktop notification when enabled and the app is minimized or hidden in the system tray
                         bool isMinimizedOrInTray = !Visible || WindowState == FormWindowState.Minimized;
-                        if (isMinimizedOrInTray)
+                        if (isMinimizedOrInTray && Globals.useNotifications && Globals.useDesktopNotifications)
                         {
                             try
                             {

@@ -12,6 +12,12 @@ namespace VeriHash
     public partial class NotificationSettings : Form
     {
         private FluentToggleSwitch _swUseNotifications = null!;
+
+        private FluentCard _desktopCard = null!;
+        private FluentToggleSwitch _swDesktopNotifications = null!;
+        private FluentButton _bTestDesktop = null!;
+        private FluentBadge _badgeDesktopTest = null!;
+
         private FluentCard _webhookCard = null!;
         private FluentToggleSwitch _swWebhook = null!;
         private FluentTextBox _txtWebhookURL = null!;
@@ -19,9 +25,13 @@ namespace VeriHash
         private FluentTextBox _txtWebhookResponse = null!;
         private FluentButton _bTestWebhook = null!;
         private FluentBadge _badgeTestStatus = null!;
+
         private FluentButton _bOK = null!;
         private FluentButton _bCancel = null!;
         private TableLayoutPanel _footerPanel = null!;
+
+        private bool _webhookVerified;
+        private bool _isPopulating;
 
         private readonly List<Label> _primaryLabels = new();
         private readonly List<Label> _secondaryLabels = new();
@@ -82,7 +92,7 @@ namespace VeriHash
             var lblTitle = CreateLabel("Notification Settings", Windows11Theme.Title, true);
             lblTitle.Margin = new Padding(0, 0, 0, DpiScale(4));
 
-            var lblSubtitle = CreateLabel("Configure alert delivery and test your JSON webhook endpoint.", Windows11Theme.Body, false);
+            var lblSubtitle = CreateLabel("Control desktop popup alerts and webhook integrations, and test each channel.", Windows11Theme.Body, false);
             lblSubtitle.Margin = Padding.Empty;
 
             headerPanel.Controls.Add(lblTitle, 0, 0);
@@ -93,22 +103,23 @@ namespace VeriHash
             {
                 Dock = DockStyle.Fill,
                 ColumnCount = 1,
-                RowCount = 2,
+                RowCount = 3,
                 Margin = Padding.Empty,
                 Padding = new Padding(DpiScale(24), DpiScale(4), DpiScale(24), DpiScale(12)),
                 BackColor = Color.Transparent
             };
             bodyLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             bodyLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            bodyLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             bodyLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
-            // Card 1: Master Notifications Toggle
+            // Card 1: Master Switch
             var masterCard = new FluentCard
             {
                 Dock = DockStyle.Fill,
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Margin = new Padding(0, 0, 0, DpiScale(12)),
+                Margin = new Padding(0, 0, 0, DpiScale(10)),
                 Padding = new Padding(DpiScale(18), DpiScale(14), DpiScale(18), DpiScale(14))
             };
 
@@ -128,8 +139,8 @@ namespace VeriHash
             masterGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             var masterText = CreateTitleDescStack(
-                "Send Notifications",
-                "Deliver alerts automatically when monitored files change or are deleted"
+                "Enable Notifications (Master Switch)",
+                "Turns all integrity alerts on or off (applies to both Desktop Notifications and Webhooks)"
             );
 
             _swUseNotifications = new FluentToggleSwitch { Anchor = AnchorStyles.Right, Margin = new Padding(DpiScale(12), 0, 0, 0) };
@@ -139,7 +150,96 @@ namespace VeriHash
             masterGrid.Controls.Add(_swUseNotifications, 1, 0);
             masterCard.Controls.Add(masterGrid);
 
-            // Card 2: Webhook Settings
+            // Card 2: Desktop Notifications
+            _desktopCard = new FluentCard
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Margin = new Padding(0, 0, 0, DpiScale(10)),
+                Padding = new Padding(DpiScale(18), DpiScale(14), DpiScale(18), DpiScale(14))
+            };
+
+            var desktopLayout = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 1,
+                RowCount = 2,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            desktopLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            desktopLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            desktopLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            var desktopHeader = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = new Padding(0, 0, 0, DpiScale(10)),
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            desktopHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            desktopHeader.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            desktopHeader.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            var desktopTitleStack = CreateTitleDescStack(
+                "Desktop Notifications",
+                "Show a Windows 11 desktop popup when files change while VeriHash is minimized or in the tray"
+            );
+
+            _swDesktopNotifications = new FluentToggleSwitch { Anchor = AnchorStyles.Right, Margin = new Padding(DpiScale(12), 0, 0, 0) };
+            _swDesktopNotifications.CheckedChanged += (_, _) => UpdateEnabledStates();
+
+            desktopHeader.Controls.Add(desktopTitleStack, 0, 0);
+            desktopHeader.Controls.Add(_swDesktopNotifications, 1, 0);
+
+            var desktopTestRow = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                WrapContents = false,
+                FlowDirection = FlowDirection.LeftToRight,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+
+            _bTestDesktop = new FluentButton
+            {
+                Text = "Test Desktop Notification",
+                Variant = FluentButtonVariant.Secondary,
+                Anchor = AnchorStyles.Left,
+                Margin = new Padding(0, 0, DpiScale(10), 0)
+            };
+            _bTestDesktop.FitToText(minHeight: DpiScale(32));
+            _bTestDesktop.Click += bTestDesktop_Click;
+
+            _badgeDesktopTest = new FluentBadge
+            {
+                Text = "Ready",
+                Tone = FluentBadgeTone.Neutral,
+                ShowDot = true,
+                Anchor = AnchorStyles.Left,
+                Margin = Padding.Empty
+            };
+
+            desktopTestRow.Controls.Add(_bTestDesktop);
+            desktopTestRow.Controls.Add(_badgeDesktopTest);
+
+            desktopLayout.Controls.Add(desktopHeader, 0, 0);
+            desktopLayout.Controls.Add(desktopTestRow, 0, 1);
+            _desktopCard.Controls.Add(desktopLayout);
+
+            // Card 3: Webhook Settings
             _webhookCard = new FluentCard
             {
                 Dock = DockStyle.Fill,
@@ -157,14 +257,14 @@ namespace VeriHash
                 BackColor = Color.Transparent
             };
             webhookLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // Toggle row
-            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // URL label
-            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // URL input
-            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // Payload label
-            webhookLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, DpiScale(92))); // Payload input
-            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // Test action row
-            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // Response label
-            webhookLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f)); // Response output
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));              // Toggle row
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));              // URL label
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));              // URL input
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));              // Payload label
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, DpiScale(84))); // Payload input
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));              // Test action row
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));              // Response label
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));         // Response output
 
             // Row 0: Webhook enable toggle
             var webhookHeader = new TableLayoutPanel
@@ -184,11 +284,16 @@ namespace VeriHash
 
             var whTitleStack = CreateTitleDescStack(
                 "Webhook Alerts",
-                "POST a JSON payload to a custom HTTP/HTTPS endpoint"
+                "POST a JSON payload to a custom HTTP/HTTPS endpoint when changes are detected"
             );
 
             _swWebhook = new FluentToggleSwitch { Anchor = AnchorStyles.Right, Margin = new Padding(DpiScale(12), 0, 0, 0) };
-            _swWebhook.CheckedChanged += (_, _) => UpdateEnabledStates();
+            _swWebhook.CheckedChanged += (_, _) =>
+            {
+                if (!_isPopulating && _swWebhook.Checked)
+                    _webhookVerified = false;
+                UpdateEnabledStates();
+            };
 
             webhookHeader.Controls.Add(whTitleStack, 0, 0);
             webhookHeader.Controls.Add(_swWebhook, 1, 0);
@@ -206,15 +311,14 @@ namespace VeriHash
                 Height = inputH,
                 UseMonospace = true,
                 PlaceholderText = "https://hooks.example.com/verihash",
-                Margin = new Padding(0, 0, 0, DpiScale(10))
+                Margin = new Padding(0, 0, 0, DpiScale(8))
             };
             _txtWebhookURL.TextChanged += (_, _) =>
             {
-                if (_swUseNotifications.Checked && _swWebhook.Checked)
+                if (!_isPopulating && _swUseNotifications.Checked && _swWebhook.Checked)
                 {
-                    _badgeTestStatus.Text = "Not tested";
-                    _badgeTestStatus.Tone = FluentBadgeTone.Neutral;
-                    _bOK.Enabled = false;
+                    _webhookVerified = false;
+                    UpdateEnabledStates();
                 }
             };
             webhookLayout.Controls.Add(_txtWebhookURL, 0, 2);
@@ -249,11 +353,11 @@ namespace VeriHash
                 Dock = DockStyle.Fill,
                 Multiline = true,
                 UseMonospace = true,
-                Margin = new Padding(0, 0, 0, DpiScale(10))
+                Margin = new Padding(0, 0, 0, DpiScale(8))
             };
             webhookLayout.Controls.Add(_txtWebhookJSON, 0, 4);
 
-            // Row 5: Test action + status badge (FlowLayoutPanel, zero hardcoded positions)
+            // Row 5: Test action + status badge
             var testRow = new FlowLayoutPanel
             {
                 Dock = DockStyle.Fill,
@@ -261,7 +365,7 @@ namespace VeriHash
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 WrapContents = false,
                 FlowDirection = FlowDirection.LeftToRight,
-                Margin = new Padding(0, 0, 0, DpiScale(10)),
+                Margin = new Padding(0, 0, 0, DpiScale(8)),
                 Padding = Padding.Empty,
                 BackColor = Color.Transparent
             };
@@ -273,12 +377,12 @@ namespace VeriHash
                 Anchor = AnchorStyles.Left,
                 Margin = new Padding(0, 0, DpiScale(10), 0)
             };
-            _bTestWebhook.FitToText(minWidth: DpiScale(120), minHeight: DpiScale(34));
+            _bTestWebhook.FitToText(minWidth: DpiScale(120), minHeight: DpiScale(32));
             _bTestWebhook.Click += bTestWebhook_Click;
 
             _badgeTestStatus = new FluentBadge
             {
-                Text = "Not tested",
+                Text = "Disabled",
                 Tone = FluentBadgeTone.Neutral,
                 ShowDot = true,
                 Anchor = AnchorStyles.Left,
@@ -308,7 +412,8 @@ namespace VeriHash
             _webhookCard.Controls.Add(webhookLayout);
 
             bodyLayout.Controls.Add(masterCard, 0, 0);
-            bodyLayout.Controls.Add(_webhookCard, 0, 1);
+            bodyLayout.Controls.Add(_desktopCard, 0, 1);
+            bodyLayout.Controls.Add(_webhookCard, 0, 2);
 
             // Sticky Bottom Action Bar
             int footerBtnH = DpiScale(36);
@@ -420,12 +525,24 @@ namespace VeriHash
 
         private void PopulateValues()
         {
-            _swUseNotifications.Checked = Properties.Settings.Default.useNotifications;
-            _swWebhook.Checked = Properties.Settings.Default.useWebhooks;
-            _txtWebhookURL.Text = Properties.Settings.Default.webhookUrl ?? string.Empty;
-            _txtWebhookJSON.Text = string.IsNullOrWhiteSpace(Properties.Settings.Default.webhookPayloadTemplate)
-                ? Globals.webhookPayloadTemplate
-                : Properties.Settings.Default.webhookPayloadTemplate;
+            _isPopulating = true;
+            try
+            {
+                _swUseNotifications.Checked = Properties.Settings.Default.useNotifications;
+                _swDesktopNotifications.Checked = Properties.Settings.Default.useDesktopNotifications;
+                _swWebhook.Checked = Properties.Settings.Default.useWebhooks;
+                _txtWebhookURL.Text = Properties.Settings.Default.webhookUrl ?? string.Empty;
+                _txtWebhookJSON.Text = string.IsNullOrWhiteSpace(Properties.Settings.Default.webhookPayloadTemplate)
+                    ? Globals.webhookPayloadTemplate
+                    : Properties.Settings.Default.webhookPayloadTemplate;
+
+                // Treat an already-saved webhook URL as verified until edited
+                _webhookVerified = _swWebhook.Checked && !string.IsNullOrWhiteSpace(_txtWebhookURL.Text);
+            }
+            finally
+            {
+                _isPopulating = false;
+            }
         }
 
         private void ApplyTheme()
@@ -446,40 +563,88 @@ namespace VeriHash
 
         private void UpdateEnabledStates()
         {
-            bool notificationsOn = _swUseNotifications.Checked;
-            _webhookCard.Enabled = notificationsOn;
+            bool masterOn = _swUseNotifications.Checked;
 
-            bool webhookOn = notificationsOn && _swWebhook.Checked;
+            _desktopCard.Enabled = masterOn;
+            bool desktopOn = masterOn && _swDesktopNotifications.Checked;
+            _bTestDesktop.Enabled = desktopOn;
+            if (!masterOn || !desktopOn)
+            {
+                _badgeDesktopTest.Text = "Disabled";
+                _badgeDesktopTest.Tone = FluentBadgeTone.Neutral;
+            }
+            else if (_badgeDesktopTest.Text == "Disabled")
+            {
+                _badgeDesktopTest.Text = "Enabled";
+                _badgeDesktopTest.Tone = FluentBadgeTone.Success;
+            }
+
+            _webhookCard.Enabled = masterOn;
+            bool webhookOn = masterOn && _swWebhook.Checked;
             _txtWebhookURL.Enabled = webhookOn;
             _txtWebhookJSON.Enabled = webhookOn;
             _bTestWebhook.Enabled = webhookOn;
 
-            _bOK.Enabled = !webhookOn;
             if (!webhookOn)
             {
+                _bOK.Enabled = true;
                 _badgeTestStatus.Text = "Disabled";
                 _badgeTestStatus.Tone = FluentBadgeTone.Neutral;
             }
-            else if (_badgeTestStatus.Text == "Disabled")
+            else if (_webhookVerified)
             {
+                _bOK.Enabled = true;
+                if (_badgeTestStatus.Text == "Disabled" || _badgeTestStatus.Text == "Test required")
+                {
+                    _badgeTestStatus.Text = "Configured";
+                    _badgeTestStatus.Tone = FluentBadgeTone.Success;
+                }
+            }
+            else
+            {
+                _bOK.Enabled = false;
                 _badgeTestStatus.Text = "Test required";
                 _badgeTestStatus.Tone = FluentBadgeTone.Warning;
             }
         }
 
+        private void bTestDesktop_Click(object? sender, EventArgs e)
+        {
+            string sampleFolder = string.IsNullOrWhiteSpace(Globals.directoryToCheck)
+                ? "Monitored Folder (Test)"
+                : Globals.directoryToCheck;
+
+            DesktopToastNotification.ShowAlert(
+                sampleFolder,
+                added: new[] { "new-file.txt" },
+                modified: new[] { "sample-document.docx" },
+                deleted: Array.Empty<string>(),
+                onOpenApp: () =>
+                {
+                    if (!IsDisposed)
+                        Activate();
+                }
+            );
+
+            _badgeDesktopTest.Text = "Test notification displayed";
+            _badgeDesktopTest.Tone = FluentBadgeTone.Accent;
+        }
+
         private void bOK_Click(object? sender, EventArgs e)
         {
             Globals.useNotifications = _swUseNotifications.Checked;
+            Globals.useDesktopNotifications = _swDesktopNotifications.Checked;
             Globals.useWebhooks = _swWebhook.Checked;
             Globals.webhookURL = _txtWebhookURL.Text;
             Globals.webhookPayloadTemplate = _txtWebhookJSON.Text;
 
             Properties.Settings.Default.useNotifications = Globals.useNotifications;
+            Properties.Settings.Default.useDesktopNotifications = Globals.useDesktopNotifications;
             Properties.Settings.Default.useWebhooks = Globals.useWebhooks;
             Properties.Settings.Default.webhookUrl = Globals.webhookURL;
             Properties.Settings.Default.webhookPayloadTemplate = Globals.webhookPayloadTemplate;
 
-            Debug.WriteLine($"Webhook URL saved: {Properties.Settings.Default.webhookUrl}");
+            Debug.WriteLine($"Notification settings saved. Master={Globals.useNotifications}, Desktop={Globals.useDesktopNotifications}, Webhook={Globals.useWebhooks}");
 
             Properties.Settings.Default.Save();
 
@@ -499,6 +664,7 @@ namespace VeriHash
                 _badgeTestStatus.Text = "Invalid URL";
                 _badgeTestStatus.Tone = FluentBadgeTone.Danger;
                 _txtWebhookResponse.Text = "Please enter a valid http:// or https:// webhook URL before testing.";
+                _webhookVerified = false;
                 _bOK.Enabled = false;
                 return;
             }
@@ -522,12 +688,14 @@ namespace VeriHash
 
                 if (response.IsSuccessStatusCode)
                 {
+                    _webhookVerified = true;
                     _badgeTestStatus.Text = $"Success ({(int)response.StatusCode})";
                     _badgeTestStatus.Tone = FluentBadgeTone.Success;
                     _bOK.Enabled = true;
                 }
                 else
                 {
+                    _webhookVerified = false;
                     _badgeTestStatus.Text = $"Failed ({(int)response.StatusCode})";
                     _badgeTestStatus.Tone = FluentBadgeTone.Danger;
                     _bOK.Enabled = false;
@@ -536,6 +704,7 @@ namespace VeriHash
             catch (Exception ex)
             {
                 _txtWebhookResponse.Text = ex.Message;
+                _webhookVerified = false;
                 _badgeTestStatus.Text = "Connection failed";
                 _badgeTestStatus.Tone = FluentBadgeTone.Danger;
                 _bOK.Enabled = false;
