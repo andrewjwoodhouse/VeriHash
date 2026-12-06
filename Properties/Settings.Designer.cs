@@ -145,7 +145,7 @@ namespace VeriHash.Properties {
         
         [global::System.Configuration.UserScopedSettingAttribute()]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
-        [global::System.Configuration.DefaultSettingValueAttribute("SHA512")]
+        [global::System.Configuration.DefaultSettingValueAttribute("BLAKE3")]
         public string HASHTYPE {
             get {
                 return ((string)(this["HASHTYPE"]));

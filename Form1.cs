@@ -285,7 +285,7 @@ namespace VeriHash
             };
             _btnVerifyFile.FitToText(minHeight: btnHeight);
             _btnVerifyFile.Click += (_, _) => OpenVerifyFileDialog();
-            _toolTip.SetToolTip(_btnVerifyFile, "Compute and verify SHA-1/SHA-256/SHA-512 checksums for any file");
+            _toolTip.SetToolTip(_btnVerifyFile, "Compute and verify BLAKE3, SHA-3, SHA-2, and SHA-1 checksums for any file");
 
             _btnSettings = new FluentButton
             {
@@ -1082,7 +1082,7 @@ namespace VeriHash
 
             _btnOpenFolder.Enabled = !string.IsNullOrWhiteSpace(Globals.directoryToCheck) && Directory.Exists(Globals.directoryToCheck);
 
-            _badgeHashType.Text = string.IsNullOrWhiteSpace(Globals.HASHTYPE) ? "SHA512" : Globals.HASHTYPE;
+            _badgeHashType.Text = GenerateHash.FormatAlgorithmDisplayName(Globals.HASHTYPE);
             _lblScanFreqValue.Text = Globals.enableRealtimeWatch
                 ? "Real-time Watch"
                 : $"Scheduled ({FormatFrequency(Globals.HashFrequency)})";
@@ -1137,7 +1137,7 @@ namespace VeriHash
                     _lblHeroTitle.Text = "Ready to Monitor";
                     _lblHeroSubtitle.Text = lastScanTime.HasValue
                         ? $"Last scan at {lastScanTime.Value:HH:mm:ss}  •  {lastFileCount} file(s) checked  •  {modeSummary}"
-                        : $"Ready to scan with {Globals.HASHTYPE}  •  {modeSummary}";
+                        : $"Ready to scan with {GenerateHash.FormatAlgorithmDisplayName(Globals.HASHTYPE)}  •  {modeSummary}";
                 }
             }
 

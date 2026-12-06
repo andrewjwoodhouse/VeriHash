@@ -17,7 +17,11 @@ namespace VeriHash
         public long FileSizeBytes { get; init; }
         public string Sha1 { get; init; } = string.Empty;
         public string Sha256 { get; init; } = string.Empty;
+        public string Sha384 { get; init; } = string.Empty;
         public string Sha512 { get; init; } = string.Empty;
+        public string Sha3_256 { get; init; } = string.Empty;
+        public string Sha3_512 { get; init; } = string.Empty;
+        public string Blake3 { get; init; } = string.Empty;
     }
 
     public sealed record RenamedFile(string From, string To)
@@ -437,14 +441,18 @@ namespace VeriHash
         }
 
         /// <summary>
-        /// Computes SHA-1, SHA-256, and SHA-512 simultaneously in a single streaming read pass.
+        /// Computes SHA-1, SHA-256, SHA-384, SHA-512, SHA3-256, SHA3-512, and BLAKE3 simultaneously in a single streaming read pass.
         /// </summary>
         public static async Task<MultiHashResult> ComputeAllHashesAsync(string filePath, CancellationToken cancellationToken = default)
         {
             var fileInfo = new FileInfo(filePath);
             using var sha1 = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
             using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            using var sha384 = IncrementalHash.CreateHash(HashAlgorithmName.SHA384);
             using var sha512 = IncrementalHash.CreateHash(HashAlgorithmName.SHA512);
+            using var sha3_256 = CryptoHashes.CreateSha3_256();
+            using var sha3_512 = CryptoHashes.CreateSha3_512();
+            using var blake3 = CryptoHashes.CreateBlake3();
 
             await using var stream = new FileStream(
                 filePath,
@@ -461,8 +469,16 @@ namespace VeriHash
             {
                 sha1.AppendData(buffer, 0, bytesRead);
                 sha256.AppendData(buffer, 0, bytesRead);
+                sha384.AppendData(buffer, 0, bytesRead);
                 sha512.AppendData(buffer, 0, bytesRead);
+                sha3_256.TransformBlock(buffer, 0, bytesRead, null, 0);
+                sha3_512.TransformBlock(buffer, 0, bytesRead, null, 0);
+                blake3.TransformBlock(buffer, 0, bytesRead, null, 0);
             }
+
+            sha3_256.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+            sha3_512.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+            blake3.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
 
             return new MultiHashResult
             {
@@ -470,7 +486,11 @@ namespace VeriHash
                 FileSizeBytes = fileInfo.Length,
                 Sha1 = Convert.ToHexString(sha1.GetHashAndReset()).ToLowerInvariant(),
                 Sha256 = Convert.ToHexString(sha256.GetHashAndReset()).ToLowerInvariant(),
-                Sha512 = Convert.ToHexString(sha512.GetHashAndReset()).ToLowerInvariant()
+                Sha384 = Convert.ToHexString(sha384.GetHashAndReset()).ToLowerInvariant(),
+                Sha512 = Convert.ToHexString(sha512.GetHashAndReset()).ToLowerInvariant(),
+                Sha3_256 = Convert.ToHexString(sha3_256.Hash ?? Array.Empty<byte>()).ToLowerInvariant(),
+                Sha3_512 = Convert.ToHexString(sha3_512.Hash ?? Array.Empty<byte>()).ToLowerInvariant(),
+                Blake3 = Convert.ToHexString(blake3.Hash ?? Array.Empty<byte>()).ToLowerInvariant()
             };
         }
 
@@ -519,12 +539,42 @@ namespace VeriHash
             return null;
         }
 
-        private static HashAlgorithm CreateAlgorithm(string hashType) =>
-            (hashType ?? "SHA512").Trim().ToUpperInvariant() switch
+        public static string NormalizeAlgorithmId(string? hashType) =>
+            (string.IsNullOrWhiteSpace(hashType) ? "BLAKE3" : hashType).Trim().ToUpperInvariant() switch
             {
-                "SHA256" => SHA256.Create(),
-                "SHA512" => SHA512.Create(),
+                "SHA1" or "SHA-1" => "SHA1",
+                "SHA256" or "SHA-256" => "SHA256",
+                "SHA384" or "SHA-384" => "SHA384",
+                "SHA512" or "SHA-512" => "SHA512",
+                "SHA3-256" or "SHA3_256" or "SHA3256" => "SHA3-256",
+                "SHA3-512" or "SHA3_512" or "SHA3512" => "SHA3-512",
+                "BLAKE3" => "BLAKE3",
+                var other => other
+            };
+
+        public static string FormatAlgorithmDisplayName(string? hashType) =>
+            NormalizeAlgorithmId(hashType) switch
+            {
+                "SHA1" => "SHA-1",
+                "SHA256" => "SHA-256",
+                "SHA384" => "SHA-384",
+                "SHA512" => "SHA-512",
+                "SHA3-256" => "SHA3-256",
+                "SHA3-512" => "SHA3-512",
+                "BLAKE3" => "BLAKE3",
+                var other => other
+            };
+
+        private static HashAlgorithm CreateAlgorithm(string hashType) =>
+            NormalizeAlgorithmId(hashType) switch
+            {
                 "SHA1" => SHA1.Create(),
+                "SHA256" => SHA256.Create(),
+                "SHA384" => SHA384.Create(),
+                "SHA512" => SHA512.Create(),
+                "SHA3-256" => CryptoHashes.CreateSha3_256(),
+                "SHA3-512" => CryptoHashes.CreateSha3_512(),
+                "BLAKE3" => CryptoHashes.CreateBlake3(),
                 _ => throw new NotSupportedException($"Hash type {hashType} is not supported.")
             };
 

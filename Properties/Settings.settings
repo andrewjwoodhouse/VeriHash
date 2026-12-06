@@ -33,7 +33,7 @@
       <Value Profile="(Default)" />
     </Setting>
     <Setting Name="HASHTYPE" Type="System.String" Scope="User">
-      <Value Profile="(Default)">SHA512</Value>
+      <Value Profile="(Default)">BLAKE3</Value>
     </Setting>
     <Setting Name="minimizeToTray" Type="System.Boolean" Scope="User">
       <Value Profile="(Default)">True</Value>

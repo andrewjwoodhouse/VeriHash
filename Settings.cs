@@ -19,7 +19,23 @@ namespace VeriHash
         private FluentTextBox _txtLogfile = null!;
         private FluentTextBox _txtExcludePatterns = null!;
 
-        private FluentSegmentedControl _segHashType = null!;
+        private sealed record HashAlgorithmOption(string Value, string Display)
+        {
+            public override string ToString() => Display;
+        }
+
+        private static readonly HashAlgorithmOption[] HashAlgorithmOptions =
+        {
+            new("BLAKE3", "BLAKE3 (Recommended)  —  Fastest modern hash (256-bit, great for large folders)"),
+            new("SHA3-512", "SHA3-512  —  NIST FIPS 202 Keccak (512-bit, maximum security margin)"),
+            new("SHA3-256", "SHA3-256  —  NIST FIPS 202 Keccak (256-bit, modern standard)"),
+            new("SHA512", "SHA-512  —  FIPS 180-4 (512-bit, fast on 64-bit CPUs)"),
+            new("SHA384", "SHA-384  —  FIPS 180-4 / CNSA 2.0 (384-bit, truncated SHA-512)"),
+            new("SHA256", "SHA-256  —  FIPS 180-4 (256-bit, universal compatibility)"),
+            new("SHA1", "SHA-1  —  Legacy (160-bit, compatibility only)")
+        };
+
+        private ComboBox _cmbHashType = null!;
         private FluentSegmentedControl _segOutputFormat = null!;
         private FluentSegmentedControl _segMonitoringMode = null!;
         private FluentSegmentedControl _segHashFrequency = null!;
@@ -244,14 +260,17 @@ namespace VeriHash
 
             int segHeight = Math.Max(DpiScale(36), TextRenderer.MeasureText("Ag", Windows11Theme.BodyStrong).Height + DpiScale(16));
 
-            _segHashType = new FluentSegmentedControl { Dock = DockStyle.Fill, Height = segHeight, Margin = new Padding(0, DpiScale(4), 0, DpiScale(4)) };
-            _segHashType.SetOptions(new[]
+            _cmbHashType = new ComboBox
             {
-                new SegmentedOption("SHA1", "SHA-1"),
-                new SegmentedOption("SHA256", "SHA-256"),
-                new SegmentedOption("SHA512", "SHA-512")
-            });
-            _segHashType.SelectedIndexChanged += (_, _) => ValidateOKButton();
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                FlatStyle = FlatStyle.Flat,
+                Font = Windows11Theme.Body,
+                Dock = DockStyle.Fill,
+                Margin = new Padding(0, DpiScale(4), 0, DpiScale(4))
+            };
+            foreach (var opt in HashAlgorithmOptions)
+                _cmbHashType.Items.Add(opt);
+            _cmbHashType.SelectedIndexChanged += (_, _) => ValidateOKButton();
 
             _segOutputFormat = new FluentSegmentedControl { Dock = DockStyle.Fill, Height = segHeight, Margin = new Padding(0, DpiScale(4), 0, DpiScale(4)) };
             _segOutputFormat.SetOptions(new[]
@@ -280,7 +299,7 @@ namespace VeriHash
             });
             _segHashFrequency.SelectedIndexChanged += (_, _) => ValidateOKButton();
 
-            AddOptionRow(hashTable, 0, "Hash Algorithm", _segHashType);
+            AddOptionRow(hashTable, 0, "Hash Algorithm", _cmbHashType);
             AddOptionRow(hashTable, 1, "Output Format", _segOutputFormat);
             AddOptionRow(hashTable, 2, "Monitoring Mode", _segMonitoringMode);
             AddOptionRow(hashTable, 3, "Scan Frequency", _segHashFrequency);
@@ -304,7 +323,7 @@ namespace VeriHash
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 ColumnCount = 1,
-                RowCount = 2,
+                RowCount = 3,
                 Margin = Padding.Empty,
                 Padding = Padding.Empty,
                 BackColor = Color.Transparent
@@ -312,8 +331,17 @@ namespace VeriHash
             guidanceStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             guidanceStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             guidanceStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            guidanceStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             int maxInfoWidth = DpiScale(580);
+            var lblHashTip = CreateLabel(
+                "Recommended Algorithm: BLAKE3 is the default for fast, modern cryptographic file integrity monitoring. Choose SHA3-256 / SHA3-512 or SHA-256 / SHA-512 if your environment requires NIST FIPS compliance.",
+                Windows11Theme.Caption,
+                false
+            );
+            lblHashTip.MaximumSize = new Size(maxInfoWidth, 0);
+            lblHashTip.Margin = new Padding(0, 0, 0, DpiScale(4));
+
             var lblRealtimeTip = CreateLabel(
                 "Real-time Watch: Detects changes within ~1.5s using Windows FileSystemWatcher with minimal idle CPU/disk usage. Best for local NTFS folders; not recommended for network shares (SMB/NAS), cloud-synced folders, or very busy directories with heavy bursts of edits where OS events can be missed.",
                 Windows11Theme.Caption,
@@ -330,8 +358,9 @@ namespace VeriHash
             lblScheduledTip.MaximumSize = new Size(maxInfoWidth, 0);
             lblScheduledTip.Margin = Padding.Empty;
 
-            guidanceStack.Controls.Add(lblRealtimeTip, 0, 0);
-            guidanceStack.Controls.Add(lblScheduledTip, 0, 1);
+            guidanceStack.Controls.Add(lblHashTip, 0, 0);
+            guidanceStack.Controls.Add(lblRealtimeTip, 0, 1);
+            guidanceStack.Controls.Add(lblScheduledTip, 0, 2);
             guidanceCard.Controls.Add(guidanceStack);
 
             hashBody.RowCount = 3;
@@ -564,13 +593,13 @@ namespace VeriHash
             grid.Controls.Add(browseBtn, 2, row);
         }
 
-        private void AddOptionRow(TableLayoutPanel grid, int row, string title, FluentSegmentedControl seg)
+        private void AddOptionRow(TableLayoutPanel grid, int row, string title, Control control)
         {
             var lbl = CreateLabel(title, Windows11Theme.Body, true);
             lbl.Anchor = AnchorStyles.Left;
             lbl.Margin = new Padding(0, DpiScale(6), DpiScale(18), DpiScale(6));
             grid.Controls.Add(lbl, 0, row);
-            grid.Controls.Add(seg, 1, row);
+            grid.Controls.Add(control, 1, row);
         }
 
         private void AddToggleRow(TableLayoutPanel grid, int row, string title, string description, FluentToggleSwitch toggle)
@@ -609,7 +638,9 @@ namespace VeriHash
             _txtHashOutputFile.Text = _hashOutputFilename ?? string.Empty;
             _txtLogfile.Text = _logFilename ?? string.Empty;
 
-            _segHashType.SelectedValue = string.IsNullOrWhiteSpace(Globals.HASHTYPE) ? "SHA512" : Globals.HASHTYPE;
+            string normalizedAlg = GenerateHash.NormalizeAlgorithmId(Globals.HASHTYPE);
+            int algIndex = Array.FindIndex(HashAlgorithmOptions, o => string.Equals(o.Value, normalizedAlg, StringComparison.OrdinalIgnoreCase));
+            _cmbHashType.SelectedIndex = algIndex >= 0 ? algIndex : 0;
             _segOutputFormat.SelectedValue = string.IsNullOrWhiteSpace(Globals.hashOutputFormat) ? "JSON" : Globals.hashOutputFormat;
             _segHashFrequency.SelectedValue = Globals.HashFrequency.ToString();
             if (_segHashFrequency.SelectedIndex == -1)
@@ -655,6 +686,8 @@ namespace VeriHash
             _txtHashOutputFile.ApplyTheme();
             _txtLogfile.ApplyTheme();
             _txtExcludePatterns.ApplyTheme();
+            _cmbHashType.BackColor = palette.InputBackground;
+            _cmbHashType.ForeColor = palette.TextPrimary;
         }
 
         private void bSelectDir_Click(object? sender, EventArgs e)
@@ -708,7 +741,7 @@ namespace VeriHash
         private void ValidateOKButton()
         {
             _bOK.Enabled =
-                _segHashType.SelectedIndex != -1 &&
+                _cmbHashType.SelectedItem != null &&
                 _segHashFrequency.SelectedIndex != -1 &&
                 _segOutputFormat.SelectedIndex != -1;
         }
@@ -762,7 +795,7 @@ namespace VeriHash
             Globals.directoryToCheck = _directoryToCheck;
             Globals.hashOutputFilename = _hashOutputFilename;
             Globals.logFilename = _logFilename;
-            Globals.HASHTYPE = _segHashType.SelectedValue ?? "SHA512";
+            Globals.HASHTYPE = (_cmbHashType.SelectedItem as HashAlgorithmOption)?.Value ?? "BLAKE3";
             Globals.hashOutputFormat = _segOutputFormat.SelectedValue ?? "JSON";
             Globals.HashFrequency = int.Parse(_segHashFrequency.SelectedValue ?? "3600");
             Globals.includeSubdirectories = _swIncludeSubdirs.Checked;

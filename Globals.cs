@@ -18,7 +18,7 @@ namespace VeriHash
     {
         public const string APP_NAME = "VeriHash";
         public const string APP_VERSION = "1.0.0";
-        public static string HASHTYPE = "SHA512";
+        public static string HASHTYPE = "BLAKE3";
         public static int HashFrequency = 3600;
         public static string? hashOutputFilename;
         public static string? hashOutputFormat = "JSON";
@@ -64,7 +64,7 @@ namespace VeriHash
             directoryToCheck = Properties.Settings.Default.directoryToCheck;
             logFilename = Properties.Settings.Default.logFilename;
             HASHTYPE = string.IsNullOrWhiteSpace(Properties.Settings.Default.HASHTYPE)
-                ? "SHA512"
+                ? "BLAKE3"
                 : Properties.Settings.Default.HASHTYPE;
             useNotifications = Properties.Settings.Default.useNotifications;
             useDesktopNotifications = Properties.Settings.Default.useDesktopNotifications;

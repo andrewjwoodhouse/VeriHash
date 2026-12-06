@@ -14,7 +14,7 @@
 
 ## Overview
 
-**VeriHash** is a native Windows 11 desktop File Integrity Monitoring (FIM) application built with C# and .NET 8. It protects directories against unauthorized or unexpected changes by computing cryptographic hashes (`SHA-1`, `SHA-256`, or `SHA-512`), maintaining persistent baselines across restarts, detecting **added**, **modified**, **renamed**, and **deleted** files, exporting atomic snapshots, and dispatching alerts via **Windows 11 Desktop Notifications**, **HTTP JSON Webhooks**, and **gRPC (HTTP/2 + Protobuf)**.
+**VeriHash** is a native Windows 11 desktop File Integrity Monitoring (FIM) application built with C# and .NET 8. It protects directories against unauthorized or unexpected changes by computing cryptographic hashes (**BLAKE3**, **SHA3-512**, **SHA3-256**, **SHA-512**, **SHA-384**, **SHA-256**, or **SHA-1**), maintaining persistent baselines across restarts, detecting **added**, **modified**, **renamed**, and **deleted** files, exporting atomic snapshots, and dispatching alerts via **Windows 11 Desktop Notifications**, **HTTP JSON Webhooks**, and **gRPC (HTTP/2 + Protobuf)**.
 
 It also includes a built-in **Verify File** checksum tool for quickly hashing and validating individual files via drag-and-drop.
 
@@ -23,7 +23,7 @@ It also includes a built-in **Verify File** checksum tool for quickly hashing an
 ## Key Features
 
 ### Cryptographic Monitoring & Persistent Baselines
-- **Multi-Algorithm Support:** Hash files with **SHA-1**, **SHA-256**, or **SHA-512** in a single streaming pass with retry handling for transiently locked files (`FileShare.ReadWrite`).
+- **Multi-Algorithm Support:** Hash files with **BLAKE3**, **SHA3-512**, **SHA3-256**, **SHA-512**, **SHA-384**, **SHA-256**, or **SHA-1** in a single streaming pass with retry handling for transiently locked files (`FileShare.ReadWrite`). SHA-3 automatically uses native OS CNG support on Windows 11 24H2+ with a built-in FIPS 202 fallback for older Windows builds.
 - **Persistent Baseline Across Restarts:** Automatically reloads the previous hash snapshot (`JSON`, `CSV`, or `Plaintext`) on launch so changes made while VeriHash was closed or during a reboot are caught on the next scan.
 - **Granular Change Detection:** Separately tracks and color-codes **added**, **modified**, **renamed** (1-to-1 matched by identical cryptographic hash), and **deleted** files using relative paths.
 - **Recursive Subfolder Scanning:** Optionally monitor nested subdirectories with automatic path validation that prevents placing the hash snapshot or log file inside the monitored directory tree.
@@ -40,7 +40,7 @@ It also includes a built-in **Verify File** checksum tool for quickly hashing an
 - **gRPC Alerts (HTTP/2 + Protobuf):** Sends strongly-typed `FileAlertRequest` Protobuf v3 messages over native .NET 8 HTTP/2 (`https://` h2 or `http://` h2c) with zero third-party gRPC dependencies, editable Service/Method fields, optional `Authorization: Bearer` metadata, an in-app beginner guide, live **View / Export Schema...** `.proto` exporter, and a built-in **Test gRPC** validator.
 
 ### Single-File Checksum Verifier (`Verify File`)
-- **Drag & Drop or Browse:** Drop any file onto the **Verify File** dialog to compute **SHA-1, SHA-256, and SHA-512** simultaneously in one streaming read pass.
+- **Drag & Drop or Browse:** Drop any file onto the **Verify File** dialog to compute **BLAKE3, SHA3-512, SHA3-256, SHA-512, SHA-384, SHA-256, and SHA-1** simultaneously in one streaming read pass.
 - **Instant Checksum Matching:** Paste an expected hash to get live **Verified Match** (with auto-detected algorithm) or **Mismatch** feedback, plus one-click **Copy** buttons for each checksum.
 
 ### Startup, System Tray & Modern Windows 11 Fluent UI
@@ -89,7 +89,7 @@ Or open `VeriHash.sln` in **Visual Studio 2022+** and press **F5**.
   - **Include Subfolders:** Toggle recursive monitoring of nested subdirectories.
   - **Exclude Patterns:** Comma-separated wildcard patterns or folder names to skip (default: `*.tmp, ~$*, Thumbs.db, desktop.ini`).
 - **Hashing & Schedule**
-  - **Hash Algorithm:** `SHA-1`, `SHA-256`, or `SHA-512`.
+  - **Hash Algorithm:** Defaults to **BLAKE3 (Recommended)**, with **SHA3-512**, **SHA3-256**, **SHA-512**, **SHA-384**, **SHA-256**, and **SHA-1** also available (see [Supported Hash Algorithms](#supported-hash-algorithms) below).
   - **Output Format:** `Plaintext`, `CSV`, or `JSON`.
   - **Monitoring Mode:** Choose either **Scheduled Scans** (checks on a fixed interval — recommended for network shares, cloud-synced folders, or high-churn directories) or **Real-time Watch** (instant ~1.5s alerts via Windows `FileSystemWatcher` — ideal for local NTFS folders).
   - **Scan Frequency:** `15 min`, `1 hour`, `6 hours`, or `24 hours` (applies when **Scheduled Scans** is selected).
@@ -213,7 +213,7 @@ message FileAlertResponse {
 | :--- | :--- | :--- |
 | `timestamp` | `string` | ISO-8601 UTC timestamp (`O` format) |
 | `directory` | `string` | Monitored directory path |
-| `algorithm` | `string` | Hash algorithm used (`SHA1`, `SHA256`, or `SHA512`) |
+| `algorithm` | `string` | Hash algorithm used (`BLAKE3`, `SHA3-512`, `SHA3-256`, `SHA512`, `SHA384`, `SHA256`, or `SHA1`) |
 | `alert_type` | `string` | Event type (e.g. `file_integrity_alert` or `test`) |
 | `added` | `repeated string` | Relative paths of newly added files |
 | `modified` | `repeated string` | Relative paths of files whose hash changed |
@@ -225,8 +225,20 @@ message FileAlertResponse {
 
 ### 3. Single-File Verification (`Verify File`)
 - Click **Verify File** in the top command bar.
-- Drag and drop any file onto the window (or click **Browse...**) to compute `SHA-1`, `SHA-256`, and `SHA-512`.
-- Paste a published checksum into **Compare with Expected Checksum** to verify integrity immediately.
+- Drag and drop any file onto the window (or click **Browse...**) to compute **BLAKE3**, **SHA3-512**, **SHA3-256**, **SHA-512**, **SHA-384**, **SHA-256**, and **SHA-1** in a single pass.
+- Paste a published checksum into **Compare with Expected Checksum** to verify integrity immediately (algorithm is detected automatically).
+
+### Supported Hash Algorithms
+
+| Algorithm | Digest | Construction | Best For |
+| :--- | :---: | :--- | :--- |
+| **BLAKE3 *(Recommended / Default)*** | 256-bit | Merkle tree (ChaCha-based) | **Fastest modern choice** — ideal for large directories and high-throughput FIM; immune to length-extension attacks |
+| **SHA3-512** | 512-bit | NIST FIPS 202 (Keccak sponge) | Maximum NIST security margin with a design independent of SHA-2 |
+| **SHA3-256** | 256-bit | NIST FIPS 202 (Keccak sponge) | Modern NIST standard; immune to length-extension attacks |
+| **SHA-512** | 512-bit | NIST FIPS 180-4 (SHA-2) | Strong traditional security; often faster than SHA-256 on 64-bit CPUs |
+| **SHA-384** | 384-bit | NIST FIPS 180-4 / CNSA 2.0 | Truncated SHA-512; compliant with CNSA 2.0 and immune to length-extension attacks |
+| **SHA-256** | 256-bit | NIST FIPS 180-4 (SHA-2) | Universal compatibility with external tools and published checksums |
+| **SHA-1** | 160-bit | Legacy | Legacy compatibility only (not recommended for new security baselines) |
 
 ### 4. Keyboard Shortcuts & Quick Actions
 | Shortcut / Action | Description |
@@ -295,6 +307,7 @@ VeriHash/
 ├── AboutBox.cs                 # Theme-aware WebView2 About dialog
 ├── SplashScreen.cs             # Startup splash card
 ├── GenerateHash.cs             # Single-pass scanner, baseline loader, rename/diff engine & atomic writer
+├── CryptoHashes.cs             # Native/managed SHA3-256, SHA3-512 (FIPS 202) & BLAKE3 hash implementations
 ├── GrpcAlertClient.cs          # Native .NET 8 HTTP/2 + Protobuf v3 gRPC alert client
 ├── Globals.cs                  # Persisted settings, Windows startup helper, logging & alert dispatch
 ├── Program.cs                  # Entry point with PerMonitorV2 DPI & --minimized support

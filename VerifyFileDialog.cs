@@ -18,12 +18,21 @@ namespace VeriHash
         private Label _lblFileInfo = null!;
         private FluentProgressBar _progressBar = null!;
 
-        private FluentTextBox _txtSha1 = null!;
-        private FluentTextBox _txtSha256 = null!;
+        private FluentTextBox _txtBlake3 = null!;
+        private FluentTextBox _txtSha3_512 = null!;
+        private FluentTextBox _txtSha3_256 = null!;
         private FluentTextBox _txtSha512 = null!;
-        private FluentButton _btnCopySha1 = null!;
-        private FluentButton _btnCopySha256 = null!;
+        private FluentTextBox _txtSha384 = null!;
+        private FluentTextBox _txtSha256 = null!;
+        private FluentTextBox _txtSha1 = null!;
+
+        private FluentButton _btnCopyBlake3 = null!;
+        private FluentButton _btnCopySha3_512 = null!;
+        private FluentButton _btnCopySha3_256 = null!;
         private FluentButton _btnCopySha512 = null!;
+        private FluentButton _btnCopySha384 = null!;
+        private FluentButton _btnCopySha256 = null!;
+        private FluentButton _btnCopySha1 = null!;
 
         private FluentTextBox _txtExpectedHash = null!;
         private FluentBadge _badgeVerifyResult = null!;
@@ -36,7 +45,7 @@ namespace VeriHash
         {
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(760, 620);
+            ClientSize = new Size(780, 720);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
@@ -98,7 +107,7 @@ namespace VeriHash
             var lblTitle = CreateLabel("Verify File Checksum", Windows11Theme.Title, true);
             lblTitle.Margin = new Padding(0, 0, 0, DpiScale(4));
 
-            var lblSubtitle = CreateLabel("Browse or drag & drop any file to compute SHA-1, SHA-256, and SHA-512 hashes and verify against a known checksum.", Windows11Theme.Body, false);
+            var lblSubtitle = CreateLabel("Browse or drag & drop any file to compute BLAKE3, SHA-3, SHA-2, and SHA-1 hashes and verify against a known checksum.", Windows11Theme.Body, false);
             lblSubtitle.Margin = Padding.Empty;
 
             headerPanel.Controls.Add(lblTitle, 0, 0);
@@ -202,7 +211,7 @@ namespace VeriHash
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 ColumnCount = 3,
-                RowCount = 3,
+                RowCount = 7,
                 Margin = Padding.Empty,
                 Padding = Padding.Empty,
                 BackColor = Color.Transparent
@@ -210,20 +219,32 @@ namespace VeriHash
             hashGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             hashGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             hashGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            for (int r = 0; r < 3; r++)
+            for (int r = 0; r < 7; r++)
                 hashGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-            _txtSha1 = CreateHashOutputBox(inputH);
-            _txtSha256 = CreateHashOutputBox(inputH);
+            _txtBlake3 = CreateHashOutputBox(inputH);
+            _txtSha3_512 = CreateHashOutputBox(inputH);
+            _txtSha3_256 = CreateHashOutputBox(inputH);
             _txtSha512 = CreateHashOutputBox(inputH);
+            _txtSha384 = CreateHashOutputBox(inputH);
+            _txtSha256 = CreateHashOutputBox(inputH);
+            _txtSha1 = CreateHashOutputBox(inputH);
 
-            _btnCopySha1 = CreateCopyButton(_txtSha1, inputH);
-            _btnCopySha256 = CreateCopyButton(_txtSha256, inputH);
+            _btnCopyBlake3 = CreateCopyButton(_txtBlake3, inputH);
+            _btnCopySha3_512 = CreateCopyButton(_txtSha3_512, inputH);
+            _btnCopySha3_256 = CreateCopyButton(_txtSha3_256, inputH);
             _btnCopySha512 = CreateCopyButton(_txtSha512, inputH);
+            _btnCopySha384 = CreateCopyButton(_txtSha384, inputH);
+            _btnCopySha256 = CreateCopyButton(_txtSha256, inputH);
+            _btnCopySha1 = CreateCopyButton(_txtSha1, inputH);
 
-            AddHashRow(hashGrid, 0, "SHA-1", _txtSha1, _btnCopySha1);
-            AddHashRow(hashGrid, 1, "SHA-256", _txtSha256, _btnCopySha256);
-            AddHashRow(hashGrid, 2, "SHA-512", _txtSha512, _btnCopySha512);
+            AddHashRow(hashGrid, 0, "BLAKE3", _txtBlake3, _btnCopyBlake3);
+            AddHashRow(hashGrid, 1, "SHA3-512", _txtSha3_512, _btnCopySha3_512);
+            AddHashRow(hashGrid, 2, "SHA3-256", _txtSha3_256, _btnCopySha3_256);
+            AddHashRow(hashGrid, 3, "SHA-512", _txtSha512, _btnCopySha512);
+            AddHashRow(hashGrid, 4, "SHA-384", _txtSha384, _btnCopySha384);
+            AddHashRow(hashGrid, 5, "SHA-256", _txtSha256, _btnCopySha256);
+            AddHashRow(hashGrid, 6, "SHA-1", _txtSha1, _btnCopySha1);
 
             hashesCardLayout.Controls.Add(hashGrid, 0, 1);
 
@@ -235,7 +256,7 @@ namespace VeriHash
             {
                 UseMonospace = true,
                 Height = inputH,
-                PlaceholderText = "Paste an expected SHA-1, SHA-256, or SHA-512 checksum to verify...",
+                PlaceholderText = "Paste an expected BLAKE3, SHA-3, SHA-2, or SHA-1 checksum to verify...",
                 Dock = DockStyle.Fill,
                 Margin = new Padding(0, 0, 0, DpiScale(10))
             };
@@ -418,9 +439,13 @@ namespace VeriHash
                 lbl.ForeColor = palette.TextSecondary;
 
             _txtFilePath.ApplyTheme();
-            _txtSha1.ApplyTheme();
-            _txtSha256.ApplyTheme();
+            _txtBlake3.ApplyTheme();
+            _txtSha3_512.ApplyTheme();
+            _txtSha3_256.ApplyTheme();
             _txtSha512.ApplyTheme();
+            _txtSha384.ApplyTheme();
+            _txtSha256.ApplyTheme();
+            _txtSha1.ApplyTheme();
             _txtExpectedHash.ApplyTheme();
         }
 
@@ -460,13 +485,21 @@ namespace VeriHash
 
             _lastResult = null;
             _txtFilePath.Text = filePath;
-            _lblFileInfo.Text = "Computing SHA-1, SHA-256, and SHA-512...";
-            _txtSha1.Text = string.Empty;
-            _txtSha256.Text = string.Empty;
+            _lblFileInfo.Text = "Computing BLAKE3, SHA-3, SHA-2, and SHA-1 checksums...";
+            _txtBlake3.Text = string.Empty;
+            _txtSha3_512.Text = string.Empty;
+            _txtSha3_256.Text = string.Empty;
             _txtSha512.Text = string.Empty;
-            _btnCopySha1.Enabled = false;
-            _btnCopySha256.Enabled = false;
+            _txtSha384.Text = string.Empty;
+            _txtSha256.Text = string.Empty;
+            _txtSha1.Text = string.Empty;
+            _btnCopyBlake3.Enabled = false;
+            _btnCopySha3_512.Enabled = false;
+            _btnCopySha3_256.Enabled = false;
             _btnCopySha512.Enabled = false;
+            _btnCopySha384.Enabled = false;
+            _btnCopySha256.Enabled = false;
+            _btnCopySha1.Enabled = false;
             _progressBar.Visible = true;
             _progressBar.IsRunning = true;
             UpdateVerificationBadge();
@@ -480,12 +513,20 @@ namespace VeriHash
                 if (IsDisposed || ct.IsCancellationRequested) return;
 
                 _lastResult = result;
-                _txtSha1.Text = result.Sha1;
-                _txtSha256.Text = result.Sha256;
+                _txtBlake3.Text = result.Blake3;
+                _txtSha3_512.Text = result.Sha3_512;
+                _txtSha3_256.Text = result.Sha3_256;
                 _txtSha512.Text = result.Sha512;
-                _btnCopySha1.Enabled = true;
-                _btnCopySha256.Enabled = true;
+                _txtSha384.Text = result.Sha384;
+                _txtSha256.Text = result.Sha256;
+                _txtSha1.Text = result.Sha1;
+                _btnCopyBlake3.Enabled = true;
+                _btnCopySha3_512.Enabled = true;
+                _btnCopySha3_256.Enabled = true;
                 _btnCopySha512.Enabled = true;
+                _btnCopySha384.Enabled = true;
+                _btnCopySha256.Enabled = true;
+                _btnCopySha1.Enabled = true;
                 _lblFileInfo.Text = $"{Path.GetFileName(filePath)}  •  {FormatSize(result.FileSizeBytes)}  •  Computed in {sw.ElapsedMilliseconds}ms";
                 UpdateVerificationBadge();
             }
@@ -528,9 +569,29 @@ namespace VeriHash
                 return;
             }
 
-            if (string.Equals(expected, _lastResult.Sha512, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(expected, _lastResult.Blake3, StringComparison.OrdinalIgnoreCase))
+            {
+                _badgeVerifyResult.Text = "Verified — BLAKE3 Match";
+                _badgeVerifyResult.Tone = FluentBadgeTone.Success;
+            }
+            else if (string.Equals(expected, _lastResult.Sha3_512, StringComparison.OrdinalIgnoreCase))
+            {
+                _badgeVerifyResult.Text = "Verified — SHA3-512 Match";
+                _badgeVerifyResult.Tone = FluentBadgeTone.Success;
+            }
+            else if (string.Equals(expected, _lastResult.Sha3_256, StringComparison.OrdinalIgnoreCase))
+            {
+                _badgeVerifyResult.Text = "Verified — SHA3-256 Match";
+                _badgeVerifyResult.Tone = FluentBadgeTone.Success;
+            }
+            else if (string.Equals(expected, _lastResult.Sha512, StringComparison.OrdinalIgnoreCase))
             {
                 _badgeVerifyResult.Text = "Verified — SHA-512 Match";
+                _badgeVerifyResult.Tone = FluentBadgeTone.Success;
+            }
+            else if (string.Equals(expected, _lastResult.Sha384, StringComparison.OrdinalIgnoreCase))
+            {
+                _badgeVerifyResult.Text = "Verified — SHA-384 Match";
                 _badgeVerifyResult.Tone = FluentBadgeTone.Success;
             }
             else if (string.Equals(expected, _lastResult.Sha256, StringComparison.OrdinalIgnoreCase))
