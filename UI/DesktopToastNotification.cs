@@ -5,6 +5,7 @@ using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
 using System.Media;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace VeriHash.UI
@@ -17,14 +18,22 @@ namespace VeriHash.UI
     {
         private const int WS_EX_NOACTIVATE = 0x08000000;
         private const int WS_EX_TOOLWINDOW = 0x00000080;
+        private const int WS_EX_TOPMOST = 0x00000008;
+
+        private static readonly IntPtr HWND_TOPMOST = new(-1);
+        private const uint SWP_NOACTIVATE = 0x0010;
+        private const uint SWP_SHOWWINDOW = 0x0040;
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SetWindowPos(
+            IntPtr hWnd, IntPtr hWndInsertAfter,
+            int X, int Y, int cx, int cy, uint uFlags);
 
         private static DesktopToastNotification? _activeToast;
 
         private readonly System.Windows.Forms.Timer _dismissTimer;
-        private readonly System.Windows.Forms.Timer _fadeTimer;
         private readonly Action _onOpenApp;
         private readonly Color _accentStripeColor;
-        private bool _closingWithFade;
 
         protected override bool ShowWithoutActivation => true;
 
@@ -33,7 +42,7 @@ namespace VeriHash.UI
             get
             {
                 var cp = base.CreateParams;
-                cp.ExStyle |= WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+                cp.ExStyle |= WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
                 return cp;
             }
         }
@@ -58,15 +67,15 @@ namespace VeriHash.UI
             TopMost = true;
             DoubleBuffered = true;
             BackColor = palette.CardBackground;
-            Opacity = 0.0;
 
             BuildUI(monitoredFolder, added, modified, deleted);
 
             _dismissTimer = new System.Windows.Forms.Timer { Interval = 10000 };
-            _dismissTimer.Tick += (_, _) => BeginFadeOut();
-
-            _fadeTimer = new System.Windows.Forms.Timer { Interval = 15 };
-            _fadeTimer.Tick += OnFadeTick;
+            _dismissTimer.Tick += (_, _) =>
+            {
+                _dismissTimer.Stop();
+                Close();
+            };
 
             WireHoverPause(this);
         }
@@ -93,8 +102,21 @@ namespace VeriHash.UI
 
             var toast = new DesktopToastNotification(monitoredFolder, added, modified, deleted, onOpenApp);
             _activeToast = toast;
-            toast.PositionBottomRight();
+
+            // Ensure handle is created, position on active monitor, and force TopMost without stealing focus
+            var rect = toast.CalculateBottomRightBounds();
+            toast.Location = rect.Location;
             toast.Show();
+            SetWindowPos(
+                toast.Handle,
+                HWND_TOPMOST,
+                rect.X,
+                rect.Y,
+                rect.Width,
+                rect.Height,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW
+            );
+            toast._dismissTimer.Start();
 
             try
             {
@@ -126,13 +148,13 @@ namespace VeriHash.UI
                 MaximumSize = new Size(toastWidth, 0),
                 MinimumSize = new Size(toastWidth, 0),
                 ColumnCount = 1,
-                RowCount = 5,
+                RowCount = 4,
                 Padding = new Padding(DpiScale(18), DpiScale(14), DpiScale(14), DpiScale(14)),
                 Margin = Padding.Empty,
                 BackColor = Color.Transparent
             };
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            for (int r = 0; r < 5; r++)
+            for (int r = 0; r < 4; r++)
                 root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             // Row 0: Header (Icon + Title + Time + Close button)
@@ -347,7 +369,6 @@ namespace VeriHash.UI
             int computedHeight = root.GetPreferredSize(new Size(toastWidth, 0)).Height;
             ClientSize = new Size(toastWidth, Math.Max(DpiScale(150), computedHeight));
 
-            // Allow clicking anywhere on text/icon to open VeriHash
             void OpenOnClick(object? s, EventArgs e)
             {
                 Close();
@@ -364,12 +385,7 @@ namespace VeriHash.UI
 
         private void WireHoverPause(Control control)
         {
-            control.MouseEnter += (_, _) =>
-            {
-                _closingWithFade = false;
-                Opacity = 1.0;
-                _dismissTimer.Stop();
-            };
+            control.MouseEnter += (_, _) => _dismissTimer.Stop();
             control.MouseLeave += (_, _) =>
             {
                 if (!ClientRectangle.Contains(PointToClient(Cursor.Position)))
@@ -382,57 +398,20 @@ namespace VeriHash.UI
                 WireHoverPause(child);
         }
 
-        private void PositionBottomRight()
+        private Rectangle CalculateBottomRightBounds()
         {
-            var workArea = Screen.PrimaryScreen?.WorkingArea ?? Screen.GetWorkingArea(this);
+            var screen = Screen.FromPoint(Cursor.Position) ?? Screen.PrimaryScreen;
+            var workArea = screen?.WorkingArea ?? Screen.GetWorkingArea(this);
             int margin = DpiScale(16);
-            Location = new Point(
-                workArea.Right - Width - margin,
-                workArea.Bottom - Height - margin
-            );
+            int x = workArea.Right - Width - margin;
+            int y = workArea.Bottom - Height - margin;
+            return new Rectangle(x, y, Width, Height);
         }
 
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
             Windows11Theme.ApplyWindowChrome(this);
-        }
-
-        protected override void OnShown(EventArgs e)
-        {
-            base.OnShown(e);
-            PositionBottomRight();
-            _closingWithFade = false;
-            _fadeTimer.Start();
-            _dismissTimer.Start();
-        }
-
-        private void BeginFadeOut()
-        {
-            _dismissTimer.Stop();
-            _closingWithFade = true;
-            _fadeTimer.Start();
-        }
-
-        private void OnFadeTick(object? sender, EventArgs e)
-        {
-            if (!_closingWithFade)
-            {
-                if (Opacity < 1.0)
-                    Opacity = Math.Min(1.0, Opacity + 0.14);
-                else
-                    _fadeTimer.Stop();
-            }
-            else
-            {
-                if (Opacity > 0.05)
-                    Opacity = Math.Max(0.0, Opacity - 0.10);
-                else
-                {
-                    _fadeTimer.Stop();
-                    Close();
-                }
-            }
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -443,14 +422,12 @@ namespace VeriHash.UI
 
             var palette = Windows11Theme.Current;
 
-            // Left semantic alert accent bar
             int stripeW = DpiScale(5);
             using (var stripeBrush = new SolidBrush(_accentStripeColor))
             {
                 g.FillRectangle(stripeBrush, 0, 0, stripeW, Height);
             }
 
-            // Crisp border
             using var borderPen = new Pen(palette.CardBorder, 1f);
             g.DrawRectangle(borderPen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
         }
@@ -468,11 +445,8 @@ namespace VeriHash.UI
             {
                 _dismissTimer.Stop();
                 _dismissTimer.Dispose();
-                _fadeTimer.Stop();
-                _fadeTimer.Dispose();
             }
             base.Dispose(disposing);
         }
     }
 }
-

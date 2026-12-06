@@ -25,6 +25,7 @@ namespace VeriHash
 
         private Dictionary<string, string> previousHashes = new(StringComparer.OrdinalIgnoreCase);
         private bool isFirstScan = true;
+        private bool _hasLoggedMonitoredFiles = false;
         private int lastFileCount = 0;
         private DateTime? lastScanTime;
         private DateTime? nextScanTime;
@@ -970,6 +971,14 @@ namespace VeriHash
             Invalidate(true);
         }
 
+        private enum ScanTrigger
+        {
+            Initial,
+            Scheduled,
+            Realtime,
+            Manual
+        }
+
         private enum ConsoleLevel
         {
             Info,
@@ -977,6 +986,30 @@ namespace VeriHash
             Warning,
             Error,
             Muted
+        }
+
+        private void AppendMonitoredFileList(string directory, IReadOnlyList<string> relativeFiles)
+        {
+            const int maxDisplayFiles = 50;
+            AppendConsoleLine($"Monitored folder: {directory} ({relativeFiles.Count} file(s))", ConsoleLevel.Info);
+
+            if (relativeFiles.Count == 0)
+            {
+                AppendConsoleLine("  (No files currently in monitored folder)", ConsoleLevel.Muted);
+                return;
+            }
+
+            int shown = Math.Min(relativeFiles.Count, maxDisplayFiles);
+            for (int i = 0; i < shown; i++)
+            {
+                AppendConsoleLine($"  • {relativeFiles[i]}", ConsoleLevel.Muted);
+            }
+
+            int remaining = relativeFiles.Count - shown;
+            if (remaining > 0)
+            {
+                AppendConsoleLine($"  …and {remaining} more file(s)", ConsoleLevel.Muted);
+            }
         }
 
         private void AppendConsoleLine(string message, ConsoleLevel level = ConsoleLevel.Info)
@@ -1106,6 +1139,7 @@ namespace VeriHash
                 {
                     previousHashes.Clear();
                     isFirstScan = true;
+                    _hasLoggedMonitoredFiles = false;
                 }
             }
 
@@ -1178,8 +1212,7 @@ namespace VeriHash
                 realtimeDebounceTimer = new System.Timers.Timer(1500) { AutoReset = false };
                 realtimeDebounceTimer.Elapsed += (_, _) =>
                 {
-                    var ct = _scanCts?.Token ?? CancellationToken.None;
-                    _ = ScanAndWriteAsync(ct);
+                    _ = ScanAndWriteAsync(GetActiveScanToken(), ScanTrigger.Realtime);
                 };
 
                 fileWatcher = new FileSystemWatcher(Globals.directoryToCheck)
@@ -1271,6 +1304,21 @@ namespace VeriHash
             }
         }
 
+        private CancellationToken GetActiveScanToken()
+        {
+            var cts = _scanCts;
+            if (cts == null)
+                return CancellationToken.None;
+            try
+            {
+                return cts.IsCancellationRequested ? CancellationToken.None : cts.Token;
+            }
+            catch (ObjectDisposedException)
+            {
+                return CancellationToken.None;
+            }
+        }
+
         private async Task TriggerManualScanAsync()
         {
             if (string.IsNullOrWhiteSpace(Globals.directoryToCheck) || string.IsNullOrWhiteSpace(Globals.hashOutputFilename))
@@ -1286,7 +1334,11 @@ namespace VeriHash
 
             try
             {
-                await ScanAndWriteAsync(_scanCts?.Token ?? CancellationToken.None);
+                await ScanAndWriteAsync(GetActiveScanToken(), ScanTrigger.Manual);
+            }
+            catch (OperationCanceledException)
+            {
+                // Ignore if canceled while running
             }
             finally
             {
@@ -1329,6 +1381,7 @@ namespace VeriHash
             _scanCts?.Cancel();
             _scanCts?.Dispose();
             _scanCts = new CancellationTokenSource();
+            _hasLoggedMonitoredFiles = false;
 
             int intervalSec = Math.Max(1, Globals.HashFrequency);
             if (scanTimer == null)
@@ -1369,27 +1422,29 @@ namespace VeriHash
                 trayIcon.Text = "VeriHash - Monitoring";
             UpdateTrayScanMenuItem();
 
-            _ = ScanAndWriteAsync(_scanCts.Token);
+            _ = ScanAndWriteAsync(_scanCts.Token, ScanTrigger.Initial);
         }
 
         private void ScanTimer_Elapsed(object? sender, ElapsedEventArgs e)
         {
             nextScanTime = DateTime.Now.AddSeconds(Math.Max(1, Globals.HashFrequency));
-            var ct = _scanCts?.Token ?? CancellationToken.None;
-            _ = ScanAndWriteAsync(ct);
+            var ct = GetActiveScanToken();
+            _ = ScanAndWriteAsync(ct, ScanTrigger.Scheduled);
         }
 
-        private async Task ScanAndWriteAsync(CancellationToken ct)
+        private async Task ScanAndWriteAsync(CancellationToken ct, ScanTrigger trigger)
         {
-            // Prevent overlapping scans when a large folder takes longer than the timer interval
-            if (!await _scanLock.WaitAsync(0, ct).ConfigureAwait(false))
-            {
-                Globals.Log("Skipped scheduled scan because a previous scan is still in progress.");
-                return;
-            }
-
+            bool lockAcquired = false;
             try
             {
+                // Prevent overlapping scans when a large folder takes longer than the timer interval
+                lockAcquired = await _scanLock.WaitAsync(0, ct).ConfigureAwait(false);
+                if (!lockAcquired)
+                {
+                    Globals.Log("Skipped scheduled scan because a previous scan is still in progress.");
+                    return;
+                }
+
                 string? directory = Globals.directoryToCheck;
                 string? outputFile = Globals.hashOutputFilename;
                 string hashType = string.IsNullOrWhiteSpace(Globals.HASHTYPE) ? "SHA512" : Globals.HASHTYPE;
@@ -1431,7 +1486,6 @@ namespace VeriHash
 
                 sw.Stop();
                 int fileCount = currentHashes.Count;
-                LogError($"Scan completed in {sw.ElapsedMilliseconds}ms. Files processed: {fileCount}");
 
                 // Separate added, modified, and deleted files accurately using relative paths
                 var addedFiles = currentHashes.Keys
@@ -1452,6 +1506,14 @@ namespace VeriHash
                     .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
                     .ToList();
 
+                int totalChanges = addedFiles.Count + modifiedFiles.Count + deletedFiles.Count;
+
+                // Ignore trailing filesystem metadata events that caused no actual hash changes
+                if (!isFirstScan && trigger == ScanTrigger.Realtime && totalChanges == 0 && scanErrors.Count == 0)
+                {
+                    return;
+                }
+
                 previousHashes = currentHashes;
                 Globals.AddedFiles = addedFiles;
                 Globals.ChangedFiles = modifiedFiles;
@@ -1460,11 +1522,32 @@ namespace VeriHash
                 lastFileCount = fileCount;
                 lastScanTime = DateTime.Now;
 
+                // Reset scheduled timer after a real-time scan so a scheduled tick does not immediately fire 1s later
+                if (trigger == ScanTrigger.Realtime && scanTimer != null && scanTimer.Enabled)
+                {
+                    scanTimer.Stop();
+                    scanTimer.Start();
+                    nextScanTime = DateTime.Now.AddSeconds(Math.Max(1, Globals.HashFrequency));
+                }
+
                 bool captureBaseline = isFirstScan;
                 if (isFirstScan)
                     isFirstScan = false;
 
-                int totalChanges = addedFiles.Count + modifiedFiles.Count + deletedFiles.Count;
+                bool showInitialFileList = captureBaseline || !_hasLoggedMonitoredFiles;
+                _hasLoggedMonitoredFiles = true;
+
+                List<string>? initialRelativeFiles = showInitialFileList
+                    ? currentHashes.Keys
+                        .Select(k => Path.GetRelativePath(directory, k))
+                        .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                        .ToList()
+                    : null;
+
+                if (captureBaseline || totalChanges > 0 || trigger == ScanTrigger.Manual)
+                {
+                    LogError($"Scan completed in {sw.ElapsedMilliseconds}ms. Files processed: {fileCount}");
+                }
 
                 // Send webhook asynchronously if enabled and changes were detected after baseline
                 (bool Sent, string StatusMessage)? webhookResult = null;
@@ -1481,6 +1564,11 @@ namespace VeriHash
 
                     foreach (var err in scanErrors)
                         AppendConsoleLine($"Warning: {err}", ConsoleLevel.Error);
+
+                    if (initialRelativeFiles != null)
+                    {
+                        AppendMonitoredFileList(directory, initialRelativeFiles);
+                    }
 
                     if (captureBaseline)
                     {
@@ -1529,13 +1617,20 @@ namespace VeriHash
                         bool isMinimizedOrInTray = !Visible || WindowState == FormWindowState.Minimized;
                         if (isMinimizedOrInTray)
                         {
-                            DesktopToastNotification.ShowAlert(
-                                directory,
-                                addedFiles,
-                                modifiedFiles,
-                                deletedFiles,
-                                RestoreFromTray
-                            );
+                            try
+                            {
+                                DesktopToastNotification.ShowAlert(
+                                    directory,
+                                    addedFiles,
+                                    modifiedFiles,
+                                    deletedFiles,
+                                    RestoreFromTray
+                                );
+                            }
+                            catch (Exception toastEx)
+                            {
+                                LogError($"Desktop notification error: {toastEx.Message}");
+                            }
 
                             if (trayIcon != null && trayIcon.Visible)
                             {
@@ -1552,7 +1647,7 @@ namespace VeriHash
                             }
                         }
                     }
-                    else
+                    else if (trigger == ScanTrigger.Manual || trigger == ScanTrigger.Initial)
                     {
                         string msg = $"All {fileCount} file(s) verified — no changes detected ({sw.ElapsedMilliseconds}ms).";
                         AppendConsoleLine(msg, ConsoleLevel.Info);
@@ -1587,7 +1682,8 @@ namespace VeriHash
             }
             finally
             {
-                _scanLock.Release();
+                if (lockAcquired)
+                    _scanLock.Release();
             }
         }
 
@@ -1653,7 +1749,12 @@ namespace VeriHash
             StopRealtimeWatcher();
             countdownTimer?.Stop();
             nextScanTime = null;
-            _scanCts?.Cancel();
+            var oldCts = Interlocked.Exchange(ref _scanCts, null);
+            if (oldCts != null)
+            {
+                try { oldCts.Cancel(); } catch (ObjectDisposedException) { }
+                oldCts.Dispose();
+            }
 
             bStart.Variant = FluentButtonVariant.Primary;
             bStart.Text = "Start Monitoring";
