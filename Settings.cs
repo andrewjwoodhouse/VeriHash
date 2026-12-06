@@ -1,205 +1,614 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.ComponentModel;
-using System.Data;
 using System.Drawing;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using System.IO;
 using System.Windows.Forms;
+using VeriHash.UI;
 
 namespace VeriHash
 {
     public partial class Settings : Form
     {
-        private NotifyIcon trayIcon;
+        private string? _directoryToCheck;
+        private string? _hashOutputFilename;
+        private string? _logFilename;
+
+        private FluentTextBox _txtScanDir = null!;
+        private FluentTextBox _txtHashOutputFile = null!;
+        private FluentTextBox _txtLogfile = null!;
+
+        private FluentSegmentedControl _segHashType = null!;
+        private FluentSegmentedControl _segOutputFormat = null!;
+        private FluentSegmentedControl _segHashFrequency = null!;
+
+        private FluentToggleSwitch _swIncludeSubdirs = null!;
+        private FluentToggleSwitch _swTrayMin = null!;
+        private FluentToggleSwitch _swCloseToTray = null!;
+
+        private FluentButton _bOK = null!;
+        private FluentButton _bCancel = null!;
+
+        private Panel _footerPanel = null!;
+        private readonly List<Label> _primaryLabels = new();
+        private readonly List<Label> _secondaryLabels = new();
 
         public Settings()
         {
             InitializeComponent();
-            // read settings from properties
+            DoubleBuffered = true;
+
             Globals.LoadSettings();
 
-            lbHashType.SelectedItem = Properties.Settings.Default.HASHTYPE;
-            lblScanDir.Text = Globals.directoryToCheck;
-            lbHashFrequency.SelectedItem = Globals.HashFrequency.ToString();
-            lblHashOutputFile.Text = Globals.hashOutputFilename;
-            listBox1.SelectedItem = Globals.hashOutputFormat;
-            lblLogfile.Text = Globals.logFilename;
-            cbCloseToTray.Checked = Globals.closeToTray;
-            cbTrayMin.Checked = Globals.minimizeToTray;
+            _directoryToCheck = Globals.directoryToCheck;
+            _hashOutputFilename = Globals.hashOutputFilename;
+            _logFilename = Globals.logFilename;
 
-            // Add event handlers for selection changes
-            lbHashType.SelectedIndexChanged += ValidateOKButton;
-            lbHashFrequency.SelectedIndexChanged += ValidateOKButton;
-            listBox1.SelectedIndexChanged += ValidateOKButton;
-
-            // Initial validation
-            ValidateOKButton(null, null);
-
-            Application.ApplicationExit += (s, e) => trayIcon?.Dispose();
+            BuildModernUI();
+            PopulateValues();
+            ApplyTheme();
+            ValidateOKButton();
         }
 
-        private void bOK_Click(object sender, EventArgs e)
+        protected override void OnHandleCreated(EventArgs e)
         {
-            // Prevent user from selecting the same directory for both
-            if (!string.IsNullOrEmpty(Globals.directoryToCheck) &&
-                !string.IsNullOrEmpty(Globals.hashOutputFilename) &&
-                string.Equals(
-                    System.IO.Path.GetDirectoryName(Globals.hashOutputFilename)?.TrimEnd(System.IO.Path.DirectorySeparatorChar),
-                    Globals.directoryToCheck.TrimEnd(System.IO.Path.DirectorySeparatorChar),
-                    StringComparison.OrdinalIgnoreCase))
+            base.OnHandleCreated(e);
+            Windows11Theme.ApplyWindowChrome(this);
+        }
+
+        private int DpiScale(int px) => (int)Math.Round(px * (DeviceDpi / 96f));
+
+        private void BuildModernUI()
+        {
+            SuspendLayout();
+
+            var rootLayout = new TableLayoutPanel
             {
-                MessageBox.Show("The hash output file cannot be saved in the same directory being scanned.", "Invalid Selection", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 3,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            rootLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            rootLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-            Globals.HASHTYPE = lbHashType.SelectedItem.ToString();
-            Globals.hashOutputFormat = listBox1.SelectedItem.ToString();
-            Globals.HashFrequency = int.Parse(lbHashFrequency.SelectedItem.ToString());
-
-            Properties.Settings.Default.HashFrequency = Globals.HashFrequency;
-            Properties.Settings.Default.hashOutputFilename = Globals.hashOutputFilename;
-            Properties.Settings.Default.hashOutputFormat = Globals.hashOutputFormat;
-            Properties.Settings.Default.directoryToCheck = Globals.directoryToCheck;
-            Properties.Settings.Default.logFilename = Globals.logFilename;
-            Properties.Settings.Default.Save();
-
-            this.Close();
-        }
-
-        private void button1_Click(object sender, EventArgs e)
-        {
-            // display folder browser dialog
-            FolderBrowserDialog folderBrowserDialog1 = new FolderBrowserDialog();
-            if (folderBrowserDialog1.ShowDialog() == DialogResult.OK)
+            // Header
+            var headerPanel = new TableLayoutPanel
             {
-                Globals.directoryToCheck = folderBrowserDialog1.SelectedPath;
-                lblScanDir.Text = Globals.directoryToCheck;
-            }
-        }
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 1,
+                RowCount = 2,
+                Margin = Padding.Empty,
+                Padding = new Padding(DpiScale(24), DpiScale(16), DpiScale(24), DpiScale(10)),
+                BackColor = Color.Transparent
+            };
+            headerPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            headerPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            headerPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-        private void bCancel_Click(object sender, EventArgs e)
-        {
-            this.Close();
-        }
+            var lblTitle = CreateLabel("Settings", Windows11Theme.Title, true);
+            lblTitle.Margin = new Padding(0, 0, 0, DpiScale(4));
 
-        private void bHashOutputFile_Click(object sender, EventArgs e)
-        {
-            // display save file dialog            
+            var lblSubtitle = CreateLabel("Configure monitored folder, hashing parameters, and system tray behavior.", Windows11Theme.Body, false);
+            lblSubtitle.Margin = Padding.Empty;
 
-            SaveFileDialog saveFileDialog1 = new SaveFileDialog();
-            saveFileDialog1.Filter = "Text files (*.txt)|*.txt|All files (*.*)|*.*";
-            saveFileDialog1.Title = "Select Hash Output File";
+            headerPanel.Controls.Add(lblTitle, 0, 0);
+            headerPanel.Controls.Add(lblSubtitle, 0, 1);
 
-            if (saveFileDialog1.ShowDialog() == DialogResult.OK)
+            // Scrollable Body
+            var bodyScroll = new Panel
             {
-                Globals.hashOutputFilename = saveFileDialog1.FileName;
-                lblHashOutputFile.Text = Globals.hashOutputFilename;
-            }
-        }
+                Dock = DockStyle.Fill,
+                AutoScroll = true,
+                Padding = new Padding(DpiScale(24), DpiScale(4), DpiScale(24), DpiScale(12)),
+                BackColor = Color.Transparent
+            };
 
-
-
-        private void bLogfile_Click(object sender, EventArgs e)
-        {
-            // display save file dialog
-            SaveFileDialog saveFileDialog1 = new SaveFileDialog();
-            saveFileDialog1.Filter = "Log files (*.log)|*.log|All files (*.*)|*.*";
-            saveFileDialog1.Title = "Select Log File";
-            if (saveFileDialog1.ShowDialog() == DialogResult.OK)
+            var bodyStack = new TableLayoutPanel
             {
-                Globals.logFilename = saveFileDialog1.FileName;
-                lblLogfile.Text = Globals.logFilename;
-            }
-        }
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 1,
+                RowCount = 3,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            bodyStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            bodyStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            bodyStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            bodyStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-        protected override void OnLoad(EventArgs e)
-        {
-            base.OnLoad(e);
+            // Card 1: Locations
+            var pathsCard = CreateSectionCard("Locations", out var pathsBody);
+            pathsCard.Margin = new Padding(0, 0, 0, DpiScale(12));
 
-            // Initialize tray icon if not already done
-            if (trayIcon == null)
+            var pathsTable = new TableLayoutPanel
             {
-                trayIcon = new NotifyIcon();
-                trayIcon.Icon = SystemIcons.Application; // Or your custom icon
-                trayIcon.Text = "VeriHash";
-                trayIcon.Visible = true;
-                // Optionally, add a context menu:
-                // trayIcon.ContextMenuStrip = yourContextMenuStrip;
-            }
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 3,
+                RowCount = 3,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            pathsTable.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            pathsTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            pathsTable.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            for (int r = 0; r < 3; r++)
+                pathsTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-            // read settings from properties
-            lbHashType.SelectedItem = Properties.Settings.Default.HASHTYPE;
-            lblScanDir.Text = Globals.directoryToCheck;
-            lbHashFrequency.SelectedItem = Globals.HashFrequency.ToString();
-            lblHashOutputFile.Text = Globals.hashOutputFilename;
-            listBox1.SelectedItem = Globals.hashOutputFormat;
-            lblLogfile.Text = Globals.logFilename;
+            _txtScanDir = CreatePathInput("Select a folder to monitor...");
+            var bSelectDir = CreateBrowseButton(bSelectDir_Click);
+            AddPathPickerRow(pathsTable, 0, "Scan Directory", _txtScanDir, bSelectDir);
+
+            _txtHashOutputFile = CreatePathInput("Select hash output file...");
+            var bHashOutputFile = CreateBrowseButton(bHashOutputFile_Click);
+            AddPathPickerRow(pathsTable, 1, "Hash Output File", _txtHashOutputFile, bHashOutputFile);
+
+            _txtLogfile = CreatePathInput("Select log file...");
+            var bLogfile = CreateBrowseButton(bLogfile_Click);
+            AddPathPickerRow(pathsTable, 2, "Log File", _txtLogfile, bLogfile);
+
+            pathsBody.Controls.Add(pathsTable, 0, 1);
+
+            var subdirRow = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = new Padding(0, DpiScale(6), 0, 0),
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            subdirRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            subdirRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            subdirRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            _swIncludeSubdirs = new FluentToggleSwitch { Anchor = AnchorStyles.Right, Margin = new Padding(DpiScale(12), 0, 0, 0) };
+            AddToggleRow(subdirRow, 0, "Include Subfolders", "Recursively hash and monitor files inside nested subdirectories", _swIncludeSubdirs);
+
+            pathsBody.RowCount = 3;
+            pathsBody.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            pathsBody.Controls.Add(subdirRow, 0, 2);
+
+            // Card 2: Hashing & Schedule
+            var hashCard = CreateSectionCard("Hashing & Schedule", out var hashBody);
+            hashCard.Margin = new Padding(0, 0, 0, DpiScale(12));
+
+            var hashTable = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 2,
+                RowCount = 3,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            hashTable.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            hashTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            for (int r = 0; r < 3; r++)
+                hashTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            int segHeight = Math.Max(DpiScale(36), TextRenderer.MeasureText("Ag", Windows11Theme.BodyStrong).Height + DpiScale(16));
+
+            _segHashType = new FluentSegmentedControl { Dock = DockStyle.Fill, Height = segHeight, Margin = new Padding(0, DpiScale(4), 0, DpiScale(4)) };
+            _segHashType.SetOptions(new[]
+            {
+                new SegmentedOption("SHA1", "SHA-1"),
+                new SegmentedOption("SHA256", "SHA-256"),
+                new SegmentedOption("SHA512", "SHA-512")
+            });
+            _segHashType.SelectedIndexChanged += (_, _) => ValidateOKButton();
+
+            _segOutputFormat = new FluentSegmentedControl { Dock = DockStyle.Fill, Height = segHeight, Margin = new Padding(0, DpiScale(4), 0, DpiScale(4)) };
+            _segOutputFormat.SetOptions(new[]
+            {
+                new SegmentedOption("Plaintext", "Plaintext"),
+                new SegmentedOption("CSV", "CSV"),
+                new SegmentedOption("JSON", "JSON")
+            });
+            _segOutputFormat.SelectedIndexChanged += (_, _) => ValidateOKButton();
+
+            _segHashFrequency = new FluentSegmentedControl { Dock = DockStyle.Fill, Height = segHeight, Margin = new Padding(0, DpiScale(4), 0, DpiScale(4)) };
+            _segHashFrequency.SetOptions(new[]
+            {
+                new SegmentedOption("10", "10 sec"),
+                new SegmentedOption("600", "10 min"),
+                new SegmentedOption("43200", "12 hrs"),
+                new SegmentedOption("86400", "24 hrs")
+            });
+            _segHashFrequency.SelectedIndexChanged += (_, _) => ValidateOKButton();
+
+            AddOptionRow(hashTable, 0, "Hash Algorithm", _segHashType);
+            AddOptionRow(hashTable, 1, "Output Format", _segOutputFormat);
+            AddOptionRow(hashTable, 2, "Scan Frequency", _segHashFrequency);
+
+            hashBody.Controls.Add(hashTable, 0, 1);
+
+            // Card 3: Window & System Tray
+            var trayCard = CreateSectionCard("Window & System Tray", out var trayBody);
+            trayCard.Margin = Padding.Empty;
+
+            var trayTable = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 2,
+                RowCount = 2,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            trayTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            trayTable.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            trayTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            trayTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            _swTrayMin = new FluentToggleSwitch { Anchor = AnchorStyles.Right, Margin = new Padding(DpiScale(12), 0, 0, 0) };
+            _swCloseToTray = new FluentToggleSwitch { Anchor = AnchorStyles.Right, Margin = new Padding(DpiScale(12), 0, 0, 0) };
+
+            AddToggleRow(trayTable, 0, "Minimize to Tray", "Hide VeriHash in the notification area when minimized", _swTrayMin);
+            AddToggleRow(trayTable, 1, "Close to Tray", "Keep running in the background when the window is closed", _swCloseToTray);
+
+            trayBody.Controls.Add(trayTable, 0, 1);
+
+            bodyStack.Controls.Add(pathsCard, 0, 0);
+            bodyStack.Controls.Add(hashCard, 0, 1);
+            bodyStack.Controls.Add(trayCard, 0, 2);
+            bodyScroll.Controls.Add(bodyStack);
+
+            // Sticky Bottom Action Bar
+            _footerPanel = new Panel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Padding = new Padding(DpiScale(24), DpiScale(12), DpiScale(24), DpiScale(12))
+            };
+            _footerPanel.Paint += (_, e) =>
+            {
+                using var pen = new Pen(Windows11Theme.Current.SubtleDivider, 1f);
+                e.Graphics.DrawLine(pen, 0, 0, _footerPanel.Width, 0);
+            };
+
+            var footerButtons = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Right,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                WrapContents = false,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+
+            int footerBtnH = DpiScale(36);
+            _bCancel = new FluentButton
+            {
+                Text = "Cancel",
+                Variant = FluentButtonVariant.Secondary,
+                Margin = new Padding(0, 0, DpiScale(10), 0)
+            };
+            _bCancel.FitToText(minWidth: DpiScale(92), minHeight: footerBtnH);
+            _bCancel.Click += bCancel_Click;
+
+            _bOK = new FluentButton
+            {
+                Text = "Save Changes",
+                Variant = FluentButtonVariant.Primary,
+                Margin = Padding.Empty
+            };
+            _bOK.FitToText(minWidth: DpiScale(124), minHeight: footerBtnH);
+            _bOK.Click += bOK_Click;
+
+            footerButtons.Controls.Add(_bCancel);
+            footerButtons.Controls.Add(_bOK);
+            _footerPanel.Controls.Add(footerButtons);
+
+            AcceptButton = _bOK;
+            CancelButton = _bCancel;
+
+            rootLayout.Controls.Add(headerPanel, 0, 0);
+            rootLayout.Controls.Add(bodyScroll, 0, 1);
+            rootLayout.Controls.Add(_footerPanel, 0, 2);
+
+            Controls.Add(rootLayout);
+            ResumeLayout(true);
         }
 
-        protected override void OnFormClosing(FormClosingEventArgs e)
+        private FluentCard CreateSectionCard(string sectionTitle, out TableLayoutPanel outerTable)
         {
-            // Prevent closing if any required global variable is not set
-            if (string.IsNullOrWhiteSpace(Globals.HASHTYPE) ||
-                Globals.HashFrequency == 0 ||
-                string.IsNullOrWhiteSpace(Globals.hashOutputFilename) ||
-                string.IsNullOrWhiteSpace(Globals.hashOutputFormat) ||
-                string.IsNullOrWhiteSpace(Globals.directoryToCheck) ||
-                string.IsNullOrWhiteSpace(Globals.logFilename))
+            var card = new FluentCard
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Padding = new Padding(DpiScale(18), DpiScale(14), DpiScale(18), DpiScale(14))
+            };
+
+            outerTable = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 1,
+                RowCount = 2,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            outerTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            outerTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            outerTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            var lblSection = CreateLabel(sectionTitle, Windows11Theme.BodyStrong, true);
+            lblSection.Margin = new Padding(0, 0, 0, DpiScale(10));
+            outerTable.Controls.Add(lblSection, 0, 0);
+
+            card.Controls.Add(outerTable);
+            return card;
+        }
+
+        private Label CreateLabel(string text, Font font, bool isPrimary)
+        {
+            var lbl = new Label
+            {
+                AutoSize = true,
+                Text = text,
+                Font = font,
+                BackColor = Color.Transparent
+            };
+            if (isPrimary) _primaryLabels.Add(lbl);
+            else _secondaryLabels.Add(lbl);
+            return lbl;
+        }
+
+        private FluentTextBox CreatePathInput(string placeholder)
+        {
+            int h = Math.Max(DpiScale(34), TextRenderer.MeasureText("Ag", Windows11Theme.Mono).Height + DpiScale(14));
+            return new FluentTextBox
+            {
+                ReadOnly = true,
+                UseMonospace = true,
+                PlaceholderText = placeholder,
+                Height = h,
+                Dock = DockStyle.Fill,
+                Margin = new Padding(0, DpiScale(4), DpiScale(8), DpiScale(4))
+            };
+        }
+
+        private FluentButton CreateBrowseButton(EventHandler onClick)
+        {
+            var btn = new FluentButton
+            {
+                Text = "Browse...",
+                Variant = FluentButtonVariant.Secondary,
+                Anchor = AnchorStyles.Right,
+                Margin = new Padding(0, DpiScale(4), 0, DpiScale(4))
+            };
+            btn.FitToText(minWidth: DpiScale(88), minHeight: DpiScale(34));
+            btn.Click += onClick;
+            return btn;
+        }
+
+        private void AddPathPickerRow(TableLayoutPanel grid, int row, string title, FluentTextBox input, FluentButton browseBtn)
+        {
+            var lbl = CreateLabel(title, Windows11Theme.Body, true);
+            lbl.Anchor = AnchorStyles.Left;
+            lbl.Margin = new Padding(0, DpiScale(6), DpiScale(16), DpiScale(6));
+            grid.Controls.Add(lbl, 0, row);
+            grid.Controls.Add(input, 1, row);
+            grid.Controls.Add(browseBtn, 2, row);
+        }
+
+        private void AddOptionRow(TableLayoutPanel grid, int row, string title, FluentSegmentedControl seg)
+        {
+            var lbl = CreateLabel(title, Windows11Theme.Body, true);
+            lbl.Anchor = AnchorStyles.Left;
+            lbl.Margin = new Padding(0, DpiScale(6), DpiScale(18), DpiScale(6));
+            grid.Controls.Add(lbl, 0, row);
+            grid.Controls.Add(seg, 1, row);
+        }
+
+        private void AddToggleRow(TableLayoutPanel grid, int row, string title, string description, FluentToggleSwitch toggle)
+        {
+            var stack = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 1,
+                RowCount = 2,
+                Margin = new Padding(0, DpiScale(4), 0, DpiScale(4)),
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            var lblTitle = CreateLabel(title, Windows11Theme.Body, true);
+            lblTitle.Margin = new Padding(0, 0, 0, DpiScale(2));
+
+            var lblDesc = CreateLabel(description, Windows11Theme.Caption, false);
+            lblDesc.Margin = Padding.Empty;
+
+            stack.Controls.Add(lblTitle, 0, 0);
+            stack.Controls.Add(lblDesc, 0, 1);
+
+            grid.Controls.Add(stack, 0, row);
+            grid.Controls.Add(toggle, 1, row);
+        }
+
+        private void PopulateValues()
+        {
+            _txtScanDir.Text = _directoryToCheck ?? string.Empty;
+            _txtHashOutputFile.Text = _hashOutputFilename ?? string.Empty;
+            _txtLogfile.Text = _logFilename ?? string.Empty;
+
+            _segHashType.SelectedValue = string.IsNullOrWhiteSpace(Globals.HASHTYPE) ? "SHA512" : Globals.HASHTYPE;
+            _segOutputFormat.SelectedValue = string.IsNullOrWhiteSpace(Globals.hashOutputFormat) ? "JSON" : Globals.hashOutputFormat;
+            _segHashFrequency.SelectedValue = Globals.HashFrequency.ToString();
+            if (_segHashFrequency.SelectedIndex == -1)
+                _segHashFrequency.SelectedValue = "600";
+
+            _swIncludeSubdirs.Checked = Globals.includeSubdirectories;
+            _swTrayMin.Checked = Globals.minimizeToTray;
+            _swCloseToTray.Checked = Globals.closeToTray;
+        }
+
+        private void ApplyTheme()
+        {
+            var palette = Windows11Theme.Current;
+            BackColor = palette.WindowBackground;
+            _footerPanel.BackColor = palette.FooterBackground;
+
+            foreach (var lbl in _primaryLabels)
+                lbl.ForeColor = palette.TextPrimary;
+            foreach (var lbl in _secondaryLabels)
+                lbl.ForeColor = palette.TextSecondary;
+
+            _txtScanDir.ApplyTheme();
+            _txtHashOutputFile.ApplyTheme();
+            _txtLogfile.ApplyTheme();
+        }
+
+        private void bSelectDir_Click(object? sender, EventArgs e)
+        {
+            using var dialog = new FolderBrowserDialog
+            {
+                Description = "Select folder to monitor",
+                UseDescriptionForTitle = true,
+                SelectedPath = _directoryToCheck ?? string.Empty
+            };
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+            {
+                _directoryToCheck = dialog.SelectedPath;
+                _txtScanDir.Text = _directoryToCheck;
+                ValidateOKButton();
+            }
+        }
+
+        private void bHashOutputFile_Click(object? sender, EventArgs e)
+        {
+            using var dialog = new SaveFileDialog
+            {
+                Filter = "JSON files (*.json)|*.json|CSV files (*.csv)|*.csv|Text files (*.txt)|*.txt|All files (*.*)|*.*",
+                Title = "Select Hash Output File",
+                FileName = _hashOutputFilename ?? string.Empty
+            };
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+            {
+                _hashOutputFilename = dialog.FileName;
+                _txtHashOutputFile.Text = _hashOutputFilename;
+                ValidateOKButton();
+            }
+        }
+
+        private void bLogfile_Click(object? sender, EventArgs e)
+        {
+            using var dialog = new SaveFileDialog
+            {
+                Filter = "Log files (*.log)|*.log|Text files (*.txt)|*.txt|All files (*.*)|*.*",
+                Title = "Select Log File",
+                FileName = _logFilename ?? string.Empty
+            };
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+            {
+                _logFilename = dialog.FileName;
+                _txtLogfile.Text = _logFilename;
+                ValidateOKButton();
+            }
+        }
+
+        private void ValidateOKButton()
+        {
+            _bOK.Enabled =
+                _segHashType.SelectedIndex != -1 &&
+                _segHashFrequency.SelectedIndex != -1 &&
+                _segOutputFormat.SelectedIndex != -1;
+        }
+
+        private void bOK_Click(object? sender, EventArgs e)
+        {
+            if (string.IsNullOrWhiteSpace(_directoryToCheck) ||
+                string.IsNullOrWhiteSpace(_hashOutputFilename) ||
+                string.IsNullOrWhiteSpace(_logFilename))
             {
                 MessageBox.Show(
-                    "All settings must be specified before closing.",
+                    "Please select a Scan Directory, Hash Output File, and Log File before saving.",
                     "Incomplete Settings",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Warning
                 );
-                e.Cancel = true;
+                return;
             }
-            base.OnFormClosing(e);
 
-            // Dispose tray icon when the app is closing
-            trayIcon?.Dispose();
-        }
+            string normalizedScanDir = Path.GetFullPath(_directoryToCheck).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string normalizedOutputDir = Path.GetFullPath(Path.GetDirectoryName(_hashOutputFilename) ?? string.Empty).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            bool outputInsideScanDir = string.Equals(normalizedOutputDir, normalizedScanDir, StringComparison.OrdinalIgnoreCase) ||
+                (_swIncludeSubdirs.Checked && normalizedOutputDir.StartsWith(normalizedScanDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
 
-
-
-        private void cbTrayMin_CheckedChanged(object sender, EventArgs e)
-        {
-            Globals.minimizeToTray = cbTrayMin.Checked;
-        }
-
-        private void cbTrayMin_CheckedChanged_1(object sender, EventArgs e)
-        {
-            if (cbTrayMin.Checked)
+            if (outputInsideScanDir)
             {
-                Globals.minimizeToTray = true;
+                MessageBox.Show(
+                    "The hash output file cannot be saved inside the monitored directory.",
+                    "Invalid Selection",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning
+                );
+                return;
             }
-            else
+
+            string normalizedLogDir = Path.GetFullPath(Path.GetDirectoryName(_logFilename) ?? string.Empty).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            bool logInsideScanDir = string.Equals(normalizedLogDir, normalizedScanDir, StringComparison.OrdinalIgnoreCase) ||
+                (_swIncludeSubdirs.Checked && normalizedLogDir.StartsWith(normalizedScanDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+
+            if (logInsideScanDir)
             {
-                Globals.minimizeToTray = false;
+                MessageBox.Show(
+                    "The log file cannot be saved inside the monitored directory (otherwise logging would trigger continuous change alerts).",
+                    "Invalid Selection",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning
+                );
+                return;
             }
+
+            Globals.directoryToCheck = _directoryToCheck;
+            Globals.hashOutputFilename = _hashOutputFilename;
+            Globals.logFilename = _logFilename;
+            Globals.HASHTYPE = _segHashType.SelectedValue ?? "SHA512";
+            Globals.hashOutputFormat = _segOutputFormat.SelectedValue ?? "JSON";
+            Globals.HashFrequency = int.Parse(_segHashFrequency.SelectedValue ?? "600");
+            Globals.includeSubdirectories = _swIncludeSubdirs.Checked;
+            Globals.minimizeToTray = _swTrayMin.Checked;
+            Globals.closeToTray = _swCloseToTray.Checked;
+
+            Globals.SaveSettings();
+
+            DialogResult = DialogResult.OK;
+            Close();
         }
 
-        private void cbCloseToTray_CheckedChanged(object sender, EventArgs e)
+        private void bCancel_Click(object? sender, EventArgs e)
         {
-            if (cbCloseToTray.Checked)
-            {
-                Globals.closeToTray = true;
-            }
-            else
-            {
-                Globals.closeToTray = false;
-            }
+            DialogResult = DialogResult.Cancel;
+            Close();
         }
-
-        private void ValidateOKButton(object sender, EventArgs e)
-        {
-            bOK.Enabled =
-                lbHashType.SelectedIndex != -1 &&
-                lbHashFrequency.SelectedIndex != -1 &&
-                listBox1.SelectedIndex != -1;
-        }
-
     }
 }

@@ -1,226 +1,230 @@
-using System.Net.Http;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
-using System.Threading.Tasks;
 using System.Text.Json;
+using System.Threading;
 
 namespace VeriHash
 {
     public static class GenerateHash
     {
-        public static void WriteHashesWithTimestamp(string directory, string outputFilename, string hashType, string outputFormat, DateTime timestamp)
+        private static readonly JsonSerializerOptions IndentedJsonOptions = new()
         {
-            var files = System.IO.Directory.GetFiles(directory);
-            var hashCache = new Dictionary<string, string?>();
+            WriteIndented = true
+        };
 
-            // Compute and cache hashes once
-            foreach (var file in files)
+        /// <summary>
+        /// Computes hashes for a directory (with optional subdirectory recursion) in a single pass.
+        /// </summary>
+        public static (Dictionary<string, string> Hashes, List<string> Errors) ScanDirectory(
+            string directory,
+            string hashType,
+            bool includeSubdirectories,
+            CancellationToken cancellationToken = default)
+        {
+            var searchOption = includeSubdirectories ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly;
+            var hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var errors = new List<string>();
+
+            var enumerationOptions = new EnumerationOptions
             {
-                if (!hashCache.ContainsKey(file))
-                    hashCache[file] = ComputeFileHash(file, hashType);
+                RecurseSubdirectories = includeSubdirectories,
+                IgnoreInaccessible = true,
+                AttributesToSkip = FileAttributes.System | FileAttributes.ReparsePoint
+            };
+
+            IEnumerable<string> files;
+            try
+            {
+                files = Directory.EnumerateFiles(directory, "*", enumerationOptions);
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"Failed to enumerate directory '{directory}': {ex.Message}");
+                return (hashes, errors);
             }
 
-            if (outputFormat == "JSON")
+            foreach (var file in files)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                try
+                {
+                    string? hash = ComputeFileHash(file, hashType, cancellationToken);
+                    if (hash != null)
+                    {
+                        hashes[file] = hash;
+                    }
+                    else
+                    {
+                        errors.Add($"Skipped (locked/in use): {Path.GetRelativePath(directory, file)}");
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    errors.Add($"{Path.GetRelativePath(directory, file)}: {ex.Message}");
+                    Globals.Log($"{file}: {ex.Message}");
+                }
+            }
+
+            return (hashes, errors);
+        }
+
+        /// <summary>
+        /// Writes already-computed hashes atomically to disk without re-hashing every file.
+        /// </summary>
+        public static void WriteHashesWithTimestamp(
+            IReadOnlyDictionary<string, string> hashes,
+            string baseDirectory,
+            string outputFilename,
+            string hashType,
+            string outputFormat,
+            DateTime timestamp)
+        {
+            var outputDir = Path.GetDirectoryName(outputFilename);
+            if (!string.IsNullOrEmpty(outputDir) && !Directory.Exists(outputDir))
+                Directory.CreateDirectory(outputDir);
+
+            string tempFile = outputFilename + ".tmp";
+            var orderedEntries = hashes
+                .OrderBy(kvp => kvp.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(kvp => (RelativeName: Path.GetRelativePath(baseDirectory, kvp.Key), Hash: kvp.Value))
+                .ToList();
+
+            string normalizedFormat = (outputFormat ?? "JSON").Trim().ToUpperInvariant();
+
+            if (normalizedFormat == "JSON")
             {
                 var scanResult = new
                 {
                     timestamp = timestamp.ToString("o"),
-                    files = files.Select(file => new HashResult
+                    algorithm = hashType,
+                    directory = baseDirectory,
+                    fileCount = orderedEntries.Count,
+                    files = orderedEntries.Select(entry => new HashResult
                     {
-                        filename = System.IO.Path.GetFileName(file),
-                        hash = hashCache[file],
+                        filename = entry.RelativeName,
+                        hash = entry.Hash,
                         algorithm = hashType
-                    }).Where(hr => hr.hash != null).ToList()
+                    }).ToList()
                 };
-                string json = JsonSerializer.Serialize(scanResult, new JsonSerializerOptions { WriteIndented = true });
-                System.IO.File.WriteAllText(outputFilename, json, Encoding.UTF8);
-            }
-            else if (outputFormat == "CSV")
-            {
-                using (var writer = new System.IO.StreamWriter(outputFilename, false, Encoding.UTF8))
-                {
-                    writer.WriteLine($"Timestamp,{timestamp:O}");
-                    writer.WriteLine("Filename,Hash");
-                    foreach (var file in files)
-                    {
-                        var hash = hashCache[file];
-                        if (hash == null)
-                            continue; // Already logged, skip this file
 
-                        writer.WriteLine($"{System.IO.Path.GetFileName(file)},{hash}");
-                    }
+                string json = JsonSerializer.Serialize(scanResult, IndentedJsonOptions);
+                File.WriteAllText(tempFile, json, Encoding.UTF8);
+            }
+            else if (normalizedFormat == "CSV")
+            {
+                using var writer = new StreamWriter(tempFile, false, Encoding.UTF8);
+                writer.WriteLine($"Timestamp,{EscapeCsv(timestamp.ToString("O"))}");
+                writer.WriteLine("Filename,Hash,Algorithm");
+                foreach (var entry in orderedEntries)
+                {
+                    writer.WriteLine($"{EscapeCsv(entry.RelativeName)},{EscapeCsv(entry.Hash)},{EscapeCsv(hashType)}");
                 }
             }
             else // Plaintext
             {
-                using (var writer = new System.IO.StreamWriter(outputFilename, false, Encoding.UTF8))
+                using var writer = new StreamWriter(tempFile, false, Encoding.UTF8);
+                writer.WriteLine($"Timestamp: {timestamp:O}");
+                writer.WriteLine($"Algorithm: {hashType}");
+                writer.WriteLine($"Files: {orderedEntries.Count}");
+                writer.WriteLine();
+                foreach (var entry in orderedEntries)
                 {
-                    writer.WriteLine($"Timestamp: {timestamp:O}");
-                    foreach (var file in files)
-                    {
-                        var hash = hashCache[file];
-                        if (hash == null)
-                            continue; // Already logged, skip this file
-
-                        writer.WriteLine($"{System.IO.Path.GetFileName(file)}: {hash}");
-                    }
+                    writer.WriteLine($"{entry.RelativeName}: {entry.Hash}");
                 }
             }
+
+            File.Move(tempFile, outputFilename, overwrite: true);
         }
 
-        public static string ComputeFileHash(string filePath, string hashType)
+        /// <summary>
+        /// Convenience overload that scans a directory and writes hashes in one pass.
+        /// </summary>
+        public static void WriteHashesWithTimestamp(
+            string directory,
+            string outputFilename,
+            string hashType,
+            string outputFormat,
+            DateTime timestamp)
+        {
+            var (hashes, _) = ScanDirectory(directory, hashType, Globals.includeSubdirectories);
+            WriteHashesWithTimestamp(hashes, directory, outputFilename, hashType, outputFormat, timestamp);
+        }
+
+        /// <summary>
+        /// Computes the cryptographic hash of a file with retry on transient I/O lock errors and proper algorithm disposal.
+        /// </summary>
+        public static string? ComputeFileHash(string filePath, string hashType, CancellationToken cancellationToken = default)
         {
             const int maxRetries = 3;
-            const int delayMs = 200; // 200 milliseconds between retries
+            const int delayMs = 200;
 
             for (int attempt = 1; attempt <= maxRetries; attempt++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+
                 try
                 {
-                    using (var stream = System.IO.File.OpenRead(filePath))
-                    {
-                        System.Security.Cryptography.HashAlgorithm algorithm = hashType switch
-                        {
-                            "SHA256" => System.Security.Cryptography.SHA256.Create(),
-                            "SHA512" => System.Security.Cryptography.SHA512.Create(),
-                            "SHA1" => System.Security.Cryptography.SHA1.Create(),
-                            _ => throw new NotSupportedException($"Hash type {hashType} is not supported.")
-                        };
-                        var hashBytes = algorithm.ComputeHash(stream);
-                        return BitConverter.ToString(hashBytes).Replace("-", "").ToLowerInvariant();
-                    }
+                    using var stream = new FileStream(
+                        filePath,
+                        FileMode.Open,
+                        FileAccess.Read,
+                        FileShare.ReadWrite | FileShare.Delete,
+                        bufferSize: 81920
+                    );
+                    using HashAlgorithm algorithm = CreateAlgorithm(hashType);
+                    byte[] hashBytes = algorithm.ComputeHash(stream);
+                    return Convert.ToHexString(hashBytes).ToLowerInvariant();
                 }
-                catch (System.IO.IOException) when (attempt < maxRetries)
+                catch (IOException) when (attempt < maxRetries)
                 {
-                    // Wait and retry
-                    System.Threading.Thread.Sleep(delayMs);
+                    if (cancellationToken.WaitHandle.WaitOne(delayMs))
+                        throw new OperationCanceledException(cancellationToken);
                 }
-                catch (System.IO.IOException)
+                catch (IOException)
                 {
                     Globals.Log($"File skipped - in use after {maxRetries} attempts: {filePath}");
                     return null;
                 }
+                catch (UnauthorizedAccessException)
+                {
+                    Globals.Log($"File skipped - access denied: {filePath}");
+                    return null;
+                }
             }
-            // Should never reach here
+
             return null;
         }
 
-        private class HashResult
-        {
-            public string filename { get; set; }
-            public string hash { get; set; }
-            public string algorithm { get; set; }
-        }
-
-        // Add this method to your scan logic where file changes are detected
-        private static async Task SendWebhookAlertAsync(string alertMessage)
-        {
-            if (Globals.useWebhooks && !string.IsNullOrWhiteSpace(Globals.webhookURL))
+        private static HashAlgorithm CreateAlgorithm(string hashType) =>
+            (hashType ?? "SHA512").Trim().ToUpperInvariant() switch
             {
-                using var httpClient = new HttpClient();
-                var content = new StringContent(alertMessage, Encoding.UTF8, "application/json");
-                try
-                {
-                    var timestamp = DateTime.UtcNow.ToString("o");
-                    System.Diagnostics.Debug.WriteLine($"Webhook sent at: {timestamp}");
-                    System.Diagnostics.Debug.WriteLine($"Payload: {alertMessage}");
+                "SHA256" => SHA256.Create(),
+                "SHA512" => SHA512.Create(),
+                "SHA1" => SHA1.Create(),
+                _ => throw new NotSupportedException($"Hash type {hashType} is not supported.")
+            };
 
-                    // Log webhook event with URL and payload
-                    // Globals.Log($"Webhook called at {timestamp}: URL={Globals.webhookUrl}, Payload={alertMessage}");
-
-                    var response = await httpClient.PostAsync(Globals.webhookURL, content);
-                    System.Diagnostics.Debug.WriteLine($"Webhook response status: {response.StatusCode}");
-                    if (!response.IsSuccessStatusCode)
-                    {
-                        Globals.Log($"Webhook send failed: {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Globals.Log($"Webhook send error: {ex.Message}");
-                }
-            }
+        private static string EscapeCsv(string value)
+        {
+            if (value.Contains(',') || value.Contains('"') || value.Contains('\n') || value.Contains('\r'))
+                return "\"" + value.Replace("\"", "\"\"") + "\"";
+            return value;
         }
 
-        // Example usage inside your scan logic:
-        private static async Task ExampleUsage(string directory, string hashType, string outputFormat)
+        private sealed class HashResult
         {
-            var previousFiles = LoadPreviousFileHashes(directory, hashType);
-            var currentFiles = GetCurrentFileHashes(directory, hashType);
-
-            var addedFiles = currentFiles.Keys.Except(previousFiles.Keys).ToList();
-            var deletedFiles = previousFiles.Keys.Except(currentFiles.Keys).ToList();
-            var changedFiles = currentFiles.Keys
-                .Intersect(previousFiles.Keys)
-                .Where(f => previousFiles[f] != currentFiles[f])
-                .Select(f => (Filename: f, OldHash: previousFiles[f], NewHash: currentFiles[f]))
-                .ToList();
-
-            // Fire webhook and log event if changed files detected
-            if (Globals.useWebhooks && !string.IsNullOrWhiteSpace(Globals.webhookURL) && changedFiles.Count > 0)
-            {
-                var alert = new
-                {
-                    timestamp = DateTime.UtcNow.ToString("o"),
-                    changed = changedFiles.Select(f => new {
-                        filename = f.Filename,
-                        oldHash = f.OldHash,
-                        newHash = f.NewHash
-                    }).ToList()
-                };
-
-                string alertMessage = JsonSerializer.Serialize(alert);
-                Globals.Log($"Webhook fired: URL={Globals.webhookURL}, Payload={alertMessage}");
-                await SendWebhookAlertAsync(alertMessage);
-            }
-
-            // Save current hashes for next scan
-            SaveCurrentFileHashes(directory, currentFiles);
-        }
-
-        // Add this method to GenerateHash class
-        private static void SaveCurrentFileHashes(string directory, Dictionary<string, string> hashes)
-        {
-            string filePath = System.IO.Path.Combine(directory, "previous_hashes.json");
-            var json = JsonSerializer.Serialize(hashes);
-            System.IO.File.WriteAllText(filePath, json, Encoding.UTF8);
-        }
-
-        // To ensure SendWebhookAlertAsync is executed, call ExampleUsage from your scan logic
-        public static async Task ScanAndNotify(string directory, string hashType, string outputFormat)
-        {
-            Globals.Log($"Scan started for directory: {directory} with hashType: {hashType} and outputFormat: {outputFormat}");
-            System.Diagnostics.Debug.WriteLine($"Scan started for directory: {directory} with hashType: {hashType} and outputFormat: {outputFormat}");
-
-            await ExampleUsage(directory, hashType, outputFormat);
-
-            Globals.Log("Scan completed.");
-            System.Diagnostics.Debug.WriteLine("Scan completed.");
-        }
-
-        // Add this method to GenerateHash class
-        private static Dictionary<string, string> LoadPreviousFileHashes(string directory, string hashType)
-        {
-            // Example: Load from a file named "previous_hashes.json" in the directory
-            string filePath = System.IO.Path.Combine(directory, "previous_hashes.json");
-            if (!System.IO.File.Exists(filePath))
-                return new Dictionary<string, string>();
-
-            var json = System.IO.File.ReadAllText(filePath, Encoding.UTF8);
-            return JsonSerializer.Deserialize<Dictionary<string, string>>(json) ?? new Dictionary<string, string>();
-        }
-
-        // Add this method to GenerateHash class
-        private static Dictionary<string, string> GetCurrentFileHashes(string directory, string hashType)
-        {
-            var files = System.IO.Directory.GetFiles(directory);
-            var hashes = new Dictionary<string, string>();
-            foreach (var file in files)
-            {
-                string filename = System.IO.Path.GetFileName(file);
-                string hash = ComputeFileHash(file, hashType);
-                hashes[filename] = hash;
-            }
-            return hashes;
+            public string filename { get; set; } = string.Empty;
+            public string hash { get; set; } = string.Empty;
+            public string algorithm { get; set; } = string.Empty;
         }
     }
 }

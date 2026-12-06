@@ -142,5 +142,53 @@ namespace VeriHash.Properties {
                 this["HASHTYPE"] = value;
             }
         }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("True")]
+        public bool minimizeToTray {
+            get {
+                return ((bool)(this["minimizeToTray"]));
+            }
+            set {
+                this["minimizeToTray"] = value;
+            }
+        }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("True")]
+        public bool closeToTray {
+            get {
+                return ((bool)(this["closeToTray"]));
+            }
+            set {
+                this["closeToTray"] = value;
+            }
+        }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("False")]
+        public bool includeSubdirectories {
+            get {
+                return ((bool)(this["includeSubdirectories"]));
+            }
+            set {
+                this["includeSubdirectories"] = value;
+            }
+        }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("System")]
+        public string themeMode {
+            get {
+                return ((string)(this["themeMode"]));
+            }
+            set {
+                this["themeMode"] = value;
+            }
+        }
     }
 }

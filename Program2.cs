@@ -1,35 +1,61 @@
-using VeriHash;
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 
-public class Program2
+namespace VeriHash
 {
-    public static async Task Main(string[] args)
+    /// <summary>
+    /// Headless single-pass scan helper for batch or scheduled execution.
+    /// </summary>
+    public static class Program2
     {
-        // 1. Load previous hashes
-        var previousHashes = Globals.LoadPreviousHashes(Globals.hashOutputFilename);
-
-        // 2. Get all changes (added, removed, changed)
-        var changedFiles = Globals.GetChangedOrAddedOrRemovedFiles(Globals.directoryToCheck, previousHashes);
-
-        // Log the changes immediately after detection
-        if (changedFiles.Any())
+        public static async Task RunHeadlessScanAsync(CancellationToken cancellationToken = default)
         {
-            Globals.Log("Changed files detected: " + string.Join(", ", changedFiles));
-        }
+            Globals.LoadSettings();
 
-        // 3. Compute current hashes for saving
-        var currentHashes = Directory.GetFiles(Globals.directoryToCheck, "*", SearchOption.AllDirectories)
-            .ToDictionary(f => f, f => Globals.ComputeFileHash(f));
+            if (string.IsNullOrWhiteSpace(Globals.hashOutputFilename) ||
+                string.IsNullOrWhiteSpace(Globals.directoryToCheck) ||
+                !Directory.Exists(Globals.directoryToCheck))
+            {
+                Globals.Log("Headless scan aborted: monitored directory or hash output filename is not configured.");
+                return;
+            }
 
-        // 4. Store new hashes
-        Globals.SaveCurrentHashes(Globals.hashOutputFilename, currentHashes);
+            string directory = Globals.directoryToCheck;
+            string outputFile = Globals.hashOutputFilename;
 
-        // 5. Send webhook if any files changed, added, or removed
-        foreach (var file in changedFiles)
-        {
-            string alertType = previousHashes.ContainsKey(file) && !currentHashes.ContainsKey(file)
-                ? "deleted"
-                : "changed";
-            await Globals.SendWebhookIfFilesChangedAsync(new[] { file }, alertType);
+            var previousHashes = Globals.LoadPreviousHashes(outputFile);
+            var (currentHashes, _) = GenerateHash.ScanDirectory(
+                directory,
+                Globals.HASHTYPE,
+                Globals.includeSubdirectories,
+                cancellationToken
+            );
+
+            var added = currentHashes.Keys
+                .Where(k => !previousHashes.ContainsKey(k))
+                .Select(k => Path.GetRelativePath(directory, k))
+                .ToList();
+
+            var modified = currentHashes
+                .Where(kvp => previousHashes.TryGetValue(kvp.Key, out var prev) && prev != kvp.Value)
+                .Select(kvp => Path.GetRelativePath(directory, kvp.Key))
+                .ToList();
+
+            var deleted = previousHashes.Keys
+                .Except(currentHashes.Keys, StringComparer.OrdinalIgnoreCase)
+                .Select(k => Path.GetRelativePath(directory, k))
+                .ToList();
+
+            Globals.SaveCurrentHashes(outputFile, currentHashes);
+
+            if (added.Count > 0 || modified.Count > 0 || deleted.Count > 0)
+            {
+                Globals.Log($"Headless scan changes — Added: {added.Count}, Modified: {modified.Count}, Deleted: {deleted.Count}");
+                await Globals.SendWebhookAlertAsync(added, modified, deleted, cancellationToken);
+            }
         }
     }
 }

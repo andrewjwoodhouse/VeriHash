@@ -1,164 +1,547 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.ComponentModel;
-using System.Data;
+using System.Diagnostics;
 using System.Drawing;
-using System.Linq;
+using System.Net.Http;
 using System.Text;
-using System.Threading.Tasks;
 using System.Windows.Forms;
-using System.Text.Json;
-using System.Diagnostics; // Add this at the top if not present
+using VeriHash.UI;
 
 namespace VeriHash
 {
     public partial class NotificationSettings : Form
     {
+        private FluentToggleSwitch _swUseNotifications = null!;
+        private FluentCard _webhookCard = null!;
+        private FluentToggleSwitch _swWebhook = null!;
+        private FluentTextBox _txtWebhookURL = null!;
+        private FluentTextBox _txtWebhookJSON = null!;
+        private FluentTextBox _txtWebhookResponse = null!;
+        private FluentButton _bTestWebhook = null!;
+        private FluentBadge _badgeTestStatus = null!;
+        private FluentButton _bOK = null!;
+        private FluentButton _bCancel = null!;
+        private Panel _footerPanel = null!;
+
+        private readonly List<Label> _primaryLabels = new();
+        private readonly List<Label> _secondaryLabels = new();
+
         public NotificationSettings()
         {
             InitializeComponent();
-            cbUseNotifications.CheckedChanged += cbUseNotifications_CheckedChanged;
-            cbWebhook.CheckedChanged += cbWebhook_CheckedChanged;
-            bTestWebhook.Click += bTestWebhook_Click;
-            grpWebhook.Enabled = cbUseNotifications.Checked;
-            cbWebhook_CheckedChanged(cbWebhook, EventArgs.Empty);
+            DoubleBuffered = true;
 
-            // Set txtWebhookJSON to the value from Globals when loading the form
-            txtWebhookJSON.Text = Globals.webhookPayloadTemplate;
-
-            // Populate txtWebhookURL with the value from application settings
-            txtWebhookURL.Text = Properties.Settings.Default.webhookUrl;
-
-            // Disable bOK initially if webhook is enabled
-            bOK.Enabled = !cbWebhook.Checked;
+            BuildModernUI();
+            PopulateValues();
+            ApplyTheme();
+            UpdateEnabledStates();
         }
 
-        private void bOK_Click(object sender, EventArgs e)
+        protected override void OnHandleCreated(EventArgs e)
         {
-            Globals.useNotifications = cbUseNotifications.Checked;
-            Globals.useWebhooks = cbWebhook.Checked;
-            Globals.webhookURL = txtWebhookURL.Text;
-            Globals.webhookPayloadTemplate = txtWebhookJSON.Text;
+            base.OnHandleCreated(e);
+            Windows11Theme.ApplyWindowChrome(this);
+        }
 
-            // update settings to persist them
+        private int DpiScale(int px) => (int)Math.Round(px * (DeviceDpi / 96f));
+
+        private void BuildModernUI()
+        {
+            SuspendLayout();
+
+            var rootLayout = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 3,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            rootLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            rootLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            // Header
+            var headerPanel = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 1,
+                RowCount = 2,
+                Margin = Padding.Empty,
+                Padding = new Padding(DpiScale(24), DpiScale(16), DpiScale(24), DpiScale(10)),
+                BackColor = Color.Transparent
+            };
+            headerPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            headerPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            headerPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            var lblTitle = CreateLabel("Notification Settings", Windows11Theme.Title, true);
+            lblTitle.Margin = new Padding(0, 0, 0, DpiScale(4));
+
+            var lblSubtitle = CreateLabel("Configure alert delivery and test your JSON webhook endpoint.", Windows11Theme.Body, false);
+            lblSubtitle.Margin = Padding.Empty;
+
+            headerPanel.Controls.Add(lblTitle, 0, 0);
+            headerPanel.Controls.Add(lblSubtitle, 0, 1);
+
+            // Body
+            var bodyLayout = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 2,
+                Margin = Padding.Empty,
+                Padding = new Padding(DpiScale(24), DpiScale(4), DpiScale(24), DpiScale(12)),
+                BackColor = Color.Transparent
+            };
+            bodyLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            bodyLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            bodyLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+
+            // Card 1: Master Notifications Toggle
+            var masterCard = new FluentCard
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Margin = new Padding(0, 0, 0, DpiScale(12)),
+                Padding = new Padding(DpiScale(18), DpiScale(14), DpiScale(18), DpiScale(14))
+            };
+
+            var masterGrid = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            masterGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            masterGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            masterGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            var masterText = CreateTitleDescStack(
+                "Send Notifications",
+                "Deliver alerts automatically when monitored files change or are deleted"
+            );
+
+            _swUseNotifications = new FluentToggleSwitch { Anchor = AnchorStyles.Right, Margin = new Padding(DpiScale(12), 0, 0, 0) };
+            _swUseNotifications.CheckedChanged += (_, _) => UpdateEnabledStates();
+
+            masterGrid.Controls.Add(masterText, 0, 0);
+            masterGrid.Controls.Add(_swUseNotifications, 1, 0);
+            masterCard.Controls.Add(masterGrid);
+
+            // Card 2: Webhook Settings
+            _webhookCard = new FluentCard
+            {
+                Dock = DockStyle.Fill,
+                Margin = Padding.Empty,
+                Padding = new Padding(DpiScale(18), DpiScale(14), DpiScale(18), DpiScale(16))
+            };
+
+            var webhookLayout = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 8,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            webhookLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // Toggle row
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // URL label
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // URL input
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // Payload label
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, DpiScale(92))); // Payload input
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // Test action row
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // Response label
+            webhookLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f)); // Response output
+
+            // Row 0: Webhook enable toggle
+            var webhookHeader = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = new Padding(0, 0, 0, DpiScale(10)),
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            webhookHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            webhookHeader.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            webhookHeader.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            var whTitleStack = CreateTitleDescStack(
+                "Webhook Alerts",
+                "POST a JSON payload to a custom HTTP/HTTPS endpoint"
+            );
+
+            _swWebhook = new FluentToggleSwitch { Anchor = AnchorStyles.Right, Margin = new Padding(DpiScale(12), 0, 0, 0) };
+            _swWebhook.CheckedChanged += (_, _) => UpdateEnabledStates();
+
+            webhookHeader.Controls.Add(whTitleStack, 0, 0);
+            webhookHeader.Controls.Add(_swWebhook, 1, 0);
+            webhookLayout.Controls.Add(webhookHeader, 0, 0);
+
+            // Row 1 & 2: URL
+            var lblUrl = CreateLabel("Webhook URL", Windows11Theme.CaptionStrong, true);
+            lblUrl.Margin = new Padding(0, DpiScale(2), 0, DpiScale(4));
+            webhookLayout.Controls.Add(lblUrl, 0, 1);
+
+            int inputH = Math.Max(DpiScale(34), TextRenderer.MeasureText("Ag", Windows11Theme.Mono).Height + DpiScale(14));
+            _txtWebhookURL = new FluentTextBox
+            {
+                Dock = DockStyle.Fill,
+                Height = inputH,
+                UseMonospace = true,
+                PlaceholderText = "https://hooks.example.com/verihash",
+                Margin = new Padding(0, 0, 0, DpiScale(10))
+            };
+            _txtWebhookURL.TextChanged += (_, _) =>
+            {
+                if (_swUseNotifications.Checked && _swWebhook.Checked)
+                {
+                    _badgeTestStatus.Text = "Not tested";
+                    _badgeTestStatus.Tone = FluentBadgeTone.Neutral;
+                    _bOK.Enabled = false;
+                }
+            };
+            webhookLayout.Controls.Add(_txtWebhookURL, 0, 2);
+
+            // Row 3 & 4: Payload
+            var payloadHeader = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = new Padding(0, 0, 0, DpiScale(4)),
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            payloadHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            payloadHeader.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            payloadHeader.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            var lblPayload = CreateLabel("JSON Payload Template", Windows11Theme.CaptionStrong, true);
+            lblPayload.Anchor = AnchorStyles.Left;
+            var lblTokens = CreateLabel("Tokens: {timestamp}, {files}", Windows11Theme.Caption, false);
+            lblTokens.Anchor = AnchorStyles.Right;
+
+            payloadHeader.Controls.Add(lblPayload, 0, 0);
+            payloadHeader.Controls.Add(lblTokens, 1, 0);
+            webhookLayout.Controls.Add(payloadHeader, 0, 3);
+
+            _txtWebhookJSON = new FluentTextBox
+            {
+                Dock = DockStyle.Fill,
+                Multiline = true,
+                UseMonospace = true,
+                Margin = new Padding(0, 0, 0, DpiScale(10))
+            };
+            webhookLayout.Controls.Add(_txtWebhookJSON, 0, 4);
+
+            // Row 5: Test action + status badge (FlowLayoutPanel, zero hardcoded positions)
+            var testRow = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                WrapContents = false,
+                FlowDirection = FlowDirection.LeftToRight,
+                Margin = new Padding(0, 0, 0, DpiScale(10)),
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+
+            _bTestWebhook = new FluentButton
+            {
+                Text = "Test Webhook",
+                Variant = FluentButtonVariant.Secondary,
+                Anchor = AnchorStyles.Left,
+                Margin = new Padding(0, 0, DpiScale(10), 0)
+            };
+            _bTestWebhook.FitToText(minWidth: DpiScale(120), minHeight: DpiScale(34));
+            _bTestWebhook.Click += bTestWebhook_Click;
+
+            _badgeTestStatus = new FluentBadge
+            {
+                Text = "Not tested",
+                Tone = FluentBadgeTone.Neutral,
+                ShowDot = true,
+                Anchor = AnchorStyles.Left,
+                Margin = Padding.Empty
+            };
+
+            testRow.Controls.Add(_bTestWebhook);
+            testRow.Controls.Add(_badgeTestStatus);
+            webhookLayout.Controls.Add(testRow, 0, 5);
+
+            // Row 6 & 7: Response
+            var lblResponse = CreateLabel("Response", Windows11Theme.CaptionStrong, true);
+            lblResponse.Margin = new Padding(0, 0, 0, DpiScale(4));
+            webhookLayout.Controls.Add(lblResponse, 0, 6);
+
+            _txtWebhookResponse = new FluentTextBox
+            {
+                Dock = DockStyle.Fill,
+                Multiline = true,
+                ReadOnly = true,
+                UseMonospace = true,
+                PlaceholderText = "Run 'Test Webhook' to verify connectivity and inspect the server response...",
+                Margin = Padding.Empty
+            };
+            webhookLayout.Controls.Add(_txtWebhookResponse, 0, 7);
+
+            _webhookCard.Controls.Add(webhookLayout);
+
+            bodyLayout.Controls.Add(masterCard, 0, 0);
+            bodyLayout.Controls.Add(_webhookCard, 0, 1);
+
+            // Sticky Bottom Action Bar
+            _footerPanel = new Panel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Padding = new Padding(DpiScale(24), DpiScale(12), DpiScale(24), DpiScale(12))
+            };
+            _footerPanel.Paint += (_, e) =>
+            {
+                using var pen = new Pen(Windows11Theme.Current.SubtleDivider, 1f);
+                e.Graphics.DrawLine(pen, 0, 0, _footerPanel.Width, 0);
+            };
+
+            var footerButtons = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Right,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                WrapContents = false,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+
+            int footerBtnH = DpiScale(36);
+            _bCancel = new FluentButton
+            {
+                Text = "Cancel",
+                Variant = FluentButtonVariant.Secondary,
+                Margin = new Padding(0, 0, DpiScale(10), 0)
+            };
+            _bCancel.FitToText(minWidth: DpiScale(92), minHeight: footerBtnH);
+            _bCancel.Click += bCancel_Click;
+
+            _bOK = new FluentButton
+            {
+                Text = "Save Changes",
+                Variant = FluentButtonVariant.Primary,
+                Margin = Padding.Empty
+            };
+            _bOK.FitToText(minWidth: DpiScale(124), minHeight: footerBtnH);
+            _bOK.Click += bOK_Click;
+
+            footerButtons.Controls.Add(_bCancel);
+            footerButtons.Controls.Add(_bOK);
+            _footerPanel.Controls.Add(footerButtons);
+
+            AcceptButton = _bOK;
+            CancelButton = _bCancel;
+
+            rootLayout.Controls.Add(headerPanel, 0, 0);
+            rootLayout.Controls.Add(bodyLayout, 0, 1);
+            rootLayout.Controls.Add(_footerPanel, 0, 2);
+
+            Controls.Add(rootLayout);
+            ResumeLayout(true);
+        }
+
+        private TableLayoutPanel CreateTitleDescStack(string title, string description)
+        {
+            var stack = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 1,
+                RowCount = 2,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            var lblTitle = CreateLabel(title, Windows11Theme.BodyStrong, true);
+            lblTitle.Margin = new Padding(0, 0, 0, DpiScale(2));
+            var lblDesc = CreateLabel(description, Windows11Theme.Caption, false);
+            lblDesc.Margin = Padding.Empty;
+
+            stack.Controls.Add(lblTitle, 0, 0);
+            stack.Controls.Add(lblDesc, 0, 1);
+            return stack;
+        }
+
+        private Label CreateLabel(string text, Font font, bool isPrimary)
+        {
+            var lbl = new Label
+            {
+                AutoSize = true,
+                Text = text,
+                Font = font,
+                BackColor = Color.Transparent
+            };
+            if (isPrimary) _primaryLabels.Add(lbl);
+            else _secondaryLabels.Add(lbl);
+            return lbl;
+        }
+
+        private void PopulateValues()
+        {
+            _swUseNotifications.Checked = Properties.Settings.Default.useNotifications;
+            _swWebhook.Checked = Properties.Settings.Default.useWebhooks;
+            _txtWebhookURL.Text = Properties.Settings.Default.webhookUrl ?? string.Empty;
+            _txtWebhookJSON.Text = string.IsNullOrWhiteSpace(Properties.Settings.Default.webhookPayloadTemplate)
+                ? Globals.webhookPayloadTemplate
+                : Properties.Settings.Default.webhookPayloadTemplate;
+        }
+
+        private void ApplyTheme()
+        {
+            var palette = Windows11Theme.Current;
+            BackColor = palette.WindowBackground;
+            _footerPanel.BackColor = palette.FooterBackground;
+
+            foreach (var lbl in _primaryLabels)
+                lbl.ForeColor = palette.TextPrimary;
+            foreach (var lbl in _secondaryLabels)
+                lbl.ForeColor = palette.TextSecondary;
+
+            _txtWebhookURL.ApplyTheme();
+            _txtWebhookJSON.ApplyTheme();
+            _txtWebhookResponse.ApplyTheme();
+        }
+
+        private void UpdateEnabledStates()
+        {
+            bool notificationsOn = _swUseNotifications.Checked;
+            _webhookCard.Enabled = notificationsOn;
+
+            bool webhookOn = notificationsOn && _swWebhook.Checked;
+            _txtWebhookURL.Enabled = webhookOn;
+            _txtWebhookJSON.Enabled = webhookOn;
+            _bTestWebhook.Enabled = webhookOn;
+
+            _bOK.Enabled = !webhookOn;
+            if (!webhookOn)
+            {
+                _badgeTestStatus.Text = "Disabled";
+                _badgeTestStatus.Tone = FluentBadgeTone.Neutral;
+            }
+            else if (_badgeTestStatus.Text == "Disabled")
+            {
+                _badgeTestStatus.Text = "Test required";
+                _badgeTestStatus.Tone = FluentBadgeTone.Warning;
+            }
+        }
+
+        private void bOK_Click(object? sender, EventArgs e)
+        {
+            Globals.useNotifications = _swUseNotifications.Checked;
+            Globals.useWebhooks = _swWebhook.Checked;
+            Globals.webhookURL = _txtWebhookURL.Text;
+            Globals.webhookPayloadTemplate = _txtWebhookJSON.Text;
+
             Properties.Settings.Default.useNotifications = Globals.useNotifications;
             Properties.Settings.Default.useWebhooks = Globals.useWebhooks;
             Properties.Settings.Default.webhookUrl = Globals.webhookURL;
+            Properties.Settings.Default.webhookPayloadTemplate = Globals.webhookPayloadTemplate;
 
             Debug.WriteLine($"Webhook URL saved: {Properties.Settings.Default.webhookUrl}");
 
-            Properties.Settings.Default.webhookPayloadTemplate = Globals.webhookPayloadTemplate;
             Properties.Settings.Default.Save();
 
-            this.Close();
-
+            DialogResult = DialogResult.OK;
+            Close();
         }
 
-        private void cbUseNotifications_CheckedChanged(object sender, EventArgs e)
+        private async void bTestWebhook_Click(object? sender, EventArgs e)
         {
-            grpWebhook.Enabled = cbUseNotifications.Checked;
-        }
+            string url = _txtWebhookURL.Text.Trim();
+            string payload = _txtWebhookJSON.Text;
 
-        private void cbWebhook_CheckedChanged(object sender, EventArgs e)
-        {
-            bool enabled = cbWebhook.Checked;
-            txtWebhookURL.Enabled = enabled;
-            txtWebhookJSON.Enabled = enabled;
-            bTestWebhook.Enabled = enabled;
+            if (string.IsNullOrWhiteSpace(url) ||
+                !Uri.TryCreate(url, UriKind.Absolute, out var parsedUri) ||
+                (parsedUri.Scheme != Uri.UriSchemeHttp && parsedUri.Scheme != Uri.UriSchemeHttps))
+            {
+                _badgeTestStatus.Text = "Invalid URL";
+                _badgeTestStatus.Tone = FluentBadgeTone.Danger;
+                _txtWebhookResponse.Text = "Please enter a valid http:// or https:// webhook URL before testing.";
+                _bOK.Enabled = false;
+                return;
+            }
 
-            // Update bOK enabled state based on webhook checkbox
-            bOK.Enabled = !cbWebhook.Checked;
-        }
+            _bTestWebhook.Enabled = false;
+            _badgeTestStatus.Text = "Testing...";
+            _badgeTestStatus.Tone = FluentBadgeTone.Accent;
+            _txtWebhookResponse.Text = "Sending test POST request...";
 
-        private async void bTestWebhook_Click(object sender, EventArgs e)
-        {
-            // Example: send a test webhook using the URL and payload from the form
-            string url = txtWebhookURL.Text;
-            string payload = txtWebhookJSON.Text;
-
-            using var client = new HttpClient();
             try
             {
-                var content = new StringContent(payload, Encoding.UTF8, "application/json");
-                var response = await client.PostAsync(url, content);
-                txtWebhookResponse.Text = await response.Content.ReadAsStringAsync();
+                string renderedPayload = payload
+                    .Replace("{timestamp}", DateTime.UtcNow.ToString("o"))
+                    .Replace("{files}", "{\"added\":[],\"changed\":[\"verihash-test.txt\"],\"deleted\":[]}");
+
+                using var content = new StringContent(renderedPayload, Encoding.UTF8, "application/json");
+                using var response = await Globals.SharedHttpClient.PostAsync(parsedUri, content);
+                string body = await response.Content.ReadAsStringAsync();
+
+                _txtWebhookResponse.Text = $"HTTP {(int)response.StatusCode} {response.ReasonPhrase}{Environment.NewLine}{body}";
+
                 if (response.IsSuccessStatusCode)
                 {
-                    bOK.Enabled = true; // Enable OK button on success
+                    _badgeTestStatus.Text = $"Success ({(int)response.StatusCode})";
+                    _badgeTestStatus.Tone = FluentBadgeTone.Success;
+                    _bOK.Enabled = true;
                 }
                 else
                 {
-                    bOK.Enabled = false; // Optionally disable on failure
+                    _badgeTestStatus.Text = $"Failed ({(int)response.StatusCode})";
+                    _badgeTestStatus.Tone = FluentBadgeTone.Danger;
+                    _bOK.Enabled = false;
                 }
             }
             catch (Exception ex)
             {
-                txtWebhookResponse.Text = ex.Message;
-                bOK.Enabled = false; // Optionally disable on failure
+                _txtWebhookResponse.Text = ex.Message;
+                _badgeTestStatus.Text = "Connection failed";
+                _badgeTestStatus.Tone = FluentBadgeTone.Danger;
+                _bOK.Enabled = false;
+            }
+            finally
+            {
+                _bTestWebhook.Enabled = _swUseNotifications.Checked && _swWebhook.Checked;
             }
         }
 
-        private async void SendWebhookWithFileChanges()
+        private void bCancel_Click(object? sender, EventArgs e)
         {
-            if (cbWebhook.Checked &&
-                !string.IsNullOrWhiteSpace(txtWebhookURL.Text) &&
-                !string.IsNullOrWhiteSpace(txtWebhookJSON.Text))
-            {
-                // Assume you have a method or property that provides these lists:
-                // List<string> addedFiles, deletedFiles, changedFiles;
-                // Replace these with your actual source of file change data.
-                var addedFiles = Globals.AddedFiles ?? new List<string>();
-                var deletedFiles = Globals.DeletedFiles ?? new List<string>();
-                var changedFiles = Globals.ChangedFiles ?? new List<string>();
-
-                var filesObject = new
-                {
-                    added = addedFiles,
-                    deleted = deletedFiles,
-                    changed = changedFiles
-                };
-
-                string filesJson = JsonSerializer.Serialize(filesObject);
-
-                string payloadTemplate = txtWebhookJSON.Text;
-                string timestamp = DateTime.UtcNow.ToString("o");
-                string payload = payloadTemplate
-                    .Replace("{timestamp}", timestamp)
-                    .Replace("{files}", filesJson);
-
-                try
-                {
-                    JsonDocument.Parse(payload);
-                }
-                catch (JsonException ex)
-                {
-                    txtWebhookResponse.Text = $"Invalid JSON: {ex.Message}";
-                    return;
-                }
-
-                using var httpClient = new System.Net.Http.HttpClient();
-                var content = new System.Net.Http.StringContent(payload, Encoding.UTF8, "application/json");
-                try
-                {
-                    var response = await httpClient.PostAsync(txtWebhookURL.Text, content);
-                    var responseBody = await response.Content.ReadAsStringAsync();
-                    txtWebhookResponse.Text = $"Status: {response.StatusCode}\r\n{responseBody}";
-                }
-                catch (Exception ex)
-                {
-                    txtWebhookResponse.Text = $"Error: {ex.Message}";
-                }
-            }
-            else
-            {
-                txtWebhookResponse.Text = "Webhook URL and JSON payload are required.";
-            }
-        }
-
-        private void bCancel_Click(object sender, EventArgs e)
-        {
-            this.Close();
-
+            DialogResult = DialogResult.Cancel;
+            Close();
         }
     }
 }
