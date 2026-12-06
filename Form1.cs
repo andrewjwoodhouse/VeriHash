@@ -267,6 +267,11 @@ namespace VeriHash
                 Anchor = AnchorStyles.Left,
                 Margin = Padding.Empty
             };
+            _badgeHeaderStatus.Click += (_, _) =>
+            {
+                if (!_isMonitoring && string.Equals(_badgeHeaderStatus.Text, "Setup Required", StringComparison.Ordinal))
+                    OpenSettingsDialog();
+            };
 
             brandFlow.Controls.Add(iconBox);
             brandFlow.Controls.Add(_lblAppTitle);
@@ -1113,6 +1118,8 @@ namespace VeriHash
                 {
                     _badgeHeaderStatus.Text = "Setup Required";
                     _badgeHeaderStatus.Tone = FluentBadgeTone.Warning;
+                    _badgeHeaderStatus.Cursor = Cursors.Hand;
+                    _toolTip.SetToolTip(_badgeHeaderStatus, "Click to open Settings and configure VeriHash");
                     _lblHeroTitle.Text = "Configuration Required";
                     _lblHeroSubtitle.Text = "Open Settings to choose a folder to monitor, hash output file, and log file.";
                 }
@@ -1124,6 +1131,8 @@ namespace VeriHash
 
                     _badgeHeaderStatus.Text = "Idle";
                     _badgeHeaderStatus.Tone = FluentBadgeTone.Neutral;
+                    _badgeHeaderStatus.Cursor = Cursors.Default;
+                    _toolTip.SetToolTip(_badgeHeaderStatus, string.Empty);
                     _lblHeroTitle.Text = "Ready to Monitor";
                     _lblHeroSubtitle.Text = lastScanTime.HasValue
                         ? $"Last scan at {lastScanTime.Value:HH:mm:ss}  •  {lastFileCount} file(s) checked  •  {modeSummary}"

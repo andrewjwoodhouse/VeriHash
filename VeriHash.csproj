@@ -8,7 +8,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationIcon>verihash.ico</ApplicationIcon>
-    <Version>1.0.0</Version>
+    <Version>2.0</Version>
     <Product>VeriHash</Product>
     <Authors>Andrew Woodhouse</Authors>
     <Copyright>Copyright (c) 2026 Andrew Woodhouse</Copyright>
