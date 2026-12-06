@@ -1746,34 +1746,6 @@ namespace VeriHash
                             {
                                 LogError($"Desktop notification error: {toastEx.Message}");
                             }
-
-                            if (trayIcon != null && trayIcon.Visible)
-                            {
-                                var previewNames = addedFiles
-                                    .Concat(modifiedFiles)
-                                    .Concat(renamedFiles.Select(r => $"{r.From} -> {r.To}"))
-                                    .Concat(deletedFiles)
-                                    .Take(3)
-                                    .ToList();
-
-                                var counts = new List<string>();
-                                if (addedFiles.Count > 0) counts.Add($"{addedFiles.Count} added");
-                                if (modifiedFiles.Count > 0) counts.Add($"{modifiedFiles.Count} modified");
-                                if (renamedFiles.Count > 0) counts.Add($"{renamedFiles.Count} renamed");
-                                if (deletedFiles.Count > 0) counts.Add($"{deletedFiles.Count} deleted");
-
-                                string tipBody = string.Join(", ", counts) +
-                                    (previewNames.Count > 0 ? $"\n{string.Join(", ", previewNames)}" : string.Empty);
-                                if (tipBody.Length > 240)
-                                    tipBody = tipBody[..237].TrimEnd(' ', ',') + "...";
-
-                                trayIcon.ShowBalloonTip(
-                                    6000,
-                                    "VeriHash Integrity Alert",
-                                    tipBody,
-                                    deletedFiles.Count > 0 ? ToolTipIcon.Error : ToolTipIcon.Warning
-                                );
-                            }
                         }
                     }
                     else if (trigger == ScanTrigger.Manual || trigger == ScanTrigger.Initial)
