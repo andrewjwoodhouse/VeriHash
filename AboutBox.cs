@@ -2,7 +2,9 @@
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Threading.Tasks;
 using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using VeriHash.UI;
 
@@ -68,7 +70,28 @@ namespace VeriHash
                     _webView.NavigateToString(htmlContent);
                 }
             };
-            _ = _webView.EnsureCoreWebView2Async();
+            _ = InitializeWebViewAsync();
+        }
+
+        private async Task InitializeWebViewAsync()
+        {
+            try
+            {
+                string userDataFolder = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "VeriHash",
+                    "WebView2"
+                );
+                var env = await CoreWebView2Environment.CreateAsync(userDataFolder: userDataFolder);
+                if (!IsDisposed && !_webView.IsDisposed)
+                {
+                    await _webView.EnsureCoreWebView2Async(env);
+                }
+            }
+            catch (Exception ex)
+            {
+                Globals.Log($"AboutBox WebView2 initialization failed: {ex.Message}");
+            }
         }
 
         protected override void OnHandleCreated(EventArgs e)

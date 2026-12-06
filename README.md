@@ -71,6 +71,22 @@ dotnet run --project VeriHash.csproj
 
 Or open `VeriHash.sln` in **Visual Studio 2022+** and press **F5**.
 
+### Package as a Single Executable (`VeriHash.exe`)
+
+VeriHash includes a publish profile ([SingleFile-win-x64.pubxml](Properties/PublishProfiles/SingleFile-win-x64.pubxml)) that builds a self-contained, compressed Windows x64 single-file executable (bundles the .NET 8 Windows Desktop runtime and `WebView2Loader.dll` — no .NET runtime installation required on target PCs):
+
+```powershell
+dotnet publish VeriHash.csproj -c Release -p:PublishProfile=SingleFile-win-x64
+```
+
+Output: `publish\win-x64\VeriHash.exe` (a single standalone `.exe`).
+
+To produce a smaller executable for PCs that already have the .NET 8 Windows Desktop Runtime installed, override `SelfContained`:
+
+```powershell
+dotnet publish VeriHash.csproj -c Release -p:PublishProfile=SingleFile-win-x64 -p:SelfContained=false
+```
+
 ### Command-Line Arguments
 
 | Flag | Description |

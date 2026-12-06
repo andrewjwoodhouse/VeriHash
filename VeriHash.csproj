@@ -7,10 +7,15 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationIcon>verihash.ico</ApplicationIcon>
+    <Version>1.0.0</Version>
+    <Product>VeriHash</Product>
+    <Authors>Andrew Woodhouse</Authors>
+    <Copyright>Copyright (c) 2026 Andrew Woodhouse</Copyright>
+    <Description>Cryptographic file integrity monitoring, checksum verification, and real-time alerts for Windows 11.</Description>
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Include="verihash.ico" />
+    <Content Include="verihash.ico" CopyToPublishDirectory="Never" />
   </ItemGroup>
 
   <ItemGroup>
