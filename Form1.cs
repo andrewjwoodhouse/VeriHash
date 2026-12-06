@@ -1525,15 +1525,31 @@ namespace VeriHash
                         _badgeLastResult.Tone = FluentBadgeTone.Danger;
                         LogError(summaryLines.ToString().TrimEnd());
 
-                        // Show Windows 11 tray balloon alert when notifications are enabled and app is in tray
-                        if (Globals.useNotifications && trayIcon != null && trayIcon.Visible)
+                        // Show a clear desktop notification whenever the app is minimized or hidden in the system tray
+                        bool isMinimizedOrInTray = !Visible || WindowState == FormWindowState.Minimized;
+                        if (isMinimizedOrInTray)
                         {
-                            trayIcon.ShowBalloonTip(
-                                5000,
-                                "VeriHash Integrity Alert",
-                                $"{addedFiles.Count} added, {modifiedFiles.Count} modified, {deletedFiles.Count} deleted.",
-                                ToolTipIcon.Warning
+                            DesktopToastNotification.ShowAlert(
+                                directory,
+                                addedFiles,
+                                modifiedFiles,
+                                deletedFiles,
+                                RestoreFromTray
                             );
+
+                            if (trayIcon != null && trayIcon.Visible)
+                            {
+                                var previewNames = addedFiles.Concat(modifiedFiles).Concat(deletedFiles).Take(3).ToList();
+                                string tipBody = $"{addedFiles.Count} added, {modifiedFiles.Count} modified, {deletedFiles.Count} deleted" +
+                                    (previewNames.Count > 0 ? $"\n{string.Join(", ", previewNames)}" : string.Empty);
+
+                                trayIcon.ShowBalloonTip(
+                                    6000,
+                                    "VeriHash Integrity Alert",
+                                    tipBody,
+                                    deletedFiles.Count > 0 ? ToolTipIcon.Error : ToolTipIcon.Warning
+                                );
+                            }
                         }
                     }
                     else
