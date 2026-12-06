@@ -24,6 +24,7 @@ namespace VeriHash
         private CancellationTokenSource? _scanCts;
 
         private Dictionary<string, string> previousHashes = new(StringComparer.OrdinalIgnoreCase);
+        private bool _isMonitoring = false;
         private bool isFirstScan = true;
         private bool _hasLoggedMonitoredFiles = false;
         private int lastFileCount = 0;
@@ -55,7 +56,6 @@ namespace VeriHash
         private FluentButton _btnNotifications = null!;
         private FluentButton _btnOpenLogTop = null!;
         private FluentButton _btnAbout = null!;
-        private FluentButton _btnThemeToggle = null!;
 
         // Hero control card
         private FluentCard _heroCard = null!;
@@ -125,6 +125,19 @@ namespace VeriHash
 
         private void UpdateCountdownStatus()
         {
+            if (!_isMonitoring)
+                return;
+
+            string lastText = lastScanTime.HasValue
+                ? $"Last verified at {lastScanTime.Value:HH:mm:ss} ({lastFileCount} files)"
+                : "Running initial scan...";
+
+            if (Globals.enableRealtimeWatch)
+            {
+                _lblFooterStatus.Text = $"{lastText}  •  Real-time watch active";
+                return;
+            }
+
             if (scanTimer == null || !scanTimer.Enabled || !nextScanTime.HasValue)
                 return;
 
@@ -135,10 +148,6 @@ namespace VeriHash
             string countdownText = remaining.TotalHours >= 1
                 ? $"{(int)remaining.TotalHours:D2}:{remaining.Minutes:D2}:{remaining.Seconds:D2}"
                 : $"{remaining.Minutes:D2}:{remaining.Seconds:D2}";
-
-            string lastText = lastScanTime.HasValue
-                ? $"Last verified at {lastScanTime.Value:HH:mm:ss} ({lastFileCount} files)"
-                : "Running initial scan...";
 
             _lblFooterStatus.Text = $"{lastText}  •  Next scan in {countdownText}";
         }
@@ -303,24 +312,14 @@ namespace VeriHash
             {
                 Text = "About",
                 Variant = FluentButtonVariant.Subtle,
-                Margin = new Padding(0, 0, DpiScale(8), 0)
+                Margin = Padding.Empty
             };
             _btnAbout.FitToText(minHeight: btnHeight);
             _btnAbout.Click += (_, _) => OpenAboutDialog();
 
-            _btnThemeToggle = new FluentButton
-            {
-                Text = "Dark",
-                Variant = FluentButtonVariant.Secondary,
-                Margin = Padding.Empty
-            };
-            _btnThemeToggle.FitToText(minWidth: DpiScale(72), minHeight: btnHeight);
-            _btnThemeToggle.Click += (_, _) => Windows11Theme.ToggleTheme();
-            _toolTip.SetToolTip(_btnThemeToggle, "Switch between Windows 11 Light and Dark themes");
-
             navFlow.Controls.AddRange(new Control[]
             {
-                _btnVerifyFile, _btnSettings, _btnNotifications, _btnOpenLogTop, _btnAbout, _btnThemeToggle
+                _btnVerifyFile, _btnSettings, _btnNotifications, _btnOpenLogTop, _btnAbout
             });
 
             _headerPanel.Controls.Add(brandFlow, 0, 0);
@@ -572,7 +571,7 @@ namespace VeriHash
             _toolTip.SetToolTip(_badgeNotificationStatus, "Click to configure notifications & webhooks");
 
             AddMetricRow(profileGrid, 0, "Hash Algorithm", _badgeHashType);
-            AddMetricRow(profileGrid, 1, "Scan Interval", _lblScanFreqValue);
+            AddMetricRow(profileGrid, 1, "Monitoring Mode", _lblScanFreqValue);
             AddMetricRow(profileGrid, 2, "Output Format", _lblOutputFormatValue);
             AddMetricRow(profileGrid, 3, "Scan Scope", _lblSubfoldersValue);
             AddMetricRow(profileGrid, 4, "Notifications", _badgeNotificationStatus);
@@ -963,8 +962,6 @@ namespace VeriHash
             txtAlert.BackColor = palette.ConsoleBackground;
             txtAlert.ForeColor = palette.ConsoleText;
 
-            _btnThemeToggle.Text = palette.IsDark ? "Light" : "Dark";
-
             if (trayMenu != null)
                 trayMenu.Renderer = new FluentToolStripRenderer();
 
@@ -1043,13 +1040,13 @@ namespace VeriHash
         {
             return seconds switch
             {
-                10 => "Every 10 sec",
-                600 => "Every 10 min (600s)",
-                43200 => "Every 12 hours",
+                900 => "Every 15 min",
+                3600 => "Every 1 hour",
+                21600 => "Every 6 hours",
                 86400 => "Every 24 hours",
                 < 60 => $"Every {seconds} sec",
-                < 3600 => $"Every {seconds / 60} min ({seconds}s)",
-                _ => $"Every {seconds / 3600} hr ({seconds}s)"
+                < 3600 => $"Every {seconds / 60} min",
+                _ => $"Every {seconds / 3600} hours"
             };
         }
 
@@ -1070,39 +1067,39 @@ namespace VeriHash
 
             _badgeHashType.Text = string.IsNullOrWhiteSpace(Globals.HASHTYPE) ? "SHA512" : Globals.HASHTYPE;
             _lblScanFreqValue.Text = Globals.enableRealtimeWatch
-                ? $"Real-time + {FormatFrequency(Globals.HashFrequency)}"
-                : FormatFrequency(Globals.HashFrequency);
+                ? "Real-time Watch"
+                : $"Scheduled ({FormatFrequency(Globals.HashFrequency)})";
             _lblOutputFormatValue.Text = string.IsNullOrWhiteSpace(Globals.hashOutputFormat) ? "JSON" : Globals.hashOutputFormat;
             _lblSubfoldersValue.Text = Globals.includeSubdirectories ? "Including subfolders" : "Top-level only";
 
-            bool webhookReady = Globals.useNotifications && Globals.useWebhooks && !string.IsNullOrWhiteSpace(Globals.webhookURL);
             bool desktopReady = Globals.useNotifications && Globals.useDesktopNotifications;
+            bool webhookReady = Globals.useNotifications && Globals.useWebhooks && !string.IsNullOrWhiteSpace(Globals.webhookURL);
+            bool grpcReady = Globals.useNotifications && Globals.useGrpc && !string.IsNullOrWhiteSpace(Globals.grpcEndpoint);
 
-            if (desktopReady && webhookReady)
-            {
-                _badgeNotificationStatus.Text = "Desktop + Webhook";
-                _badgeNotificationStatus.Tone = FluentBadgeTone.Success;
-            }
-            else if (webhookReady)
-            {
-                _badgeNotificationStatus.Text = "Webhook Only";
-                _badgeNotificationStatus.Tone = FluentBadgeTone.Success;
-            }
-            else if (desktopReady)
-            {
-                _badgeNotificationStatus.Text = "Desktop Alerts";
-                _badgeNotificationStatus.Tone = FluentBadgeTone.Accent;
-            }
-            else
+            var activeChannels = new List<string>();
+            if (desktopReady) activeChannels.Add("Desktop");
+            if (webhookReady) activeChannels.Add("Webhook");
+            if (grpcReady) activeChannels.Add("gRPC");
+
+            if (activeChannels.Count == 0)
             {
                 _badgeNotificationStatus.Text = "Disabled";
                 _badgeNotificationStatus.Tone = FluentBadgeTone.Neutral;
             }
+            else if (activeChannels.Count == 1)
+            {
+                _badgeNotificationStatus.Text = activeChannels[0] == "Desktop" ? "Desktop Alerts" : $"{activeChannels[0]} Only";
+                _badgeNotificationStatus.Tone = activeChannels[0] == "Desktop" ? FluentBadgeTone.Accent : FluentBadgeTone.Success;
+            }
+            else
+            {
+                _badgeNotificationStatus.Text = string.Join(" + ", activeChannels);
+                _badgeNotificationStatus.Tone = FluentBadgeTone.Success;
+            }
 
             _btnScanNow.Enabled = hasConfig;
 
-            bool isRunning = scanTimer != null && scanTimer.Enabled;
-            if (!isRunning)
+            if (!_isMonitoring)
             {
                 bStart.Enabled = hasConfig;
                 if (!hasConfig)
@@ -1114,12 +1111,16 @@ namespace VeriHash
                 }
                 else
                 {
+                    string modeSummary = Globals.enableRealtimeWatch
+                        ? "Mode: Real-time Watch"
+                        : $"Mode: Scheduled ({FormatFrequency(Globals.HashFrequency)})";
+
                     _badgeHeaderStatus.Text = "Idle";
                     _badgeHeaderStatus.Tone = FluentBadgeTone.Neutral;
                     _lblHeroTitle.Text = "Ready to Monitor";
                     _lblHeroSubtitle.Text = lastScanTime.HasValue
-                        ? $"Last scan at {lastScanTime.Value:HH:mm:ss}  •  {lastFileCount} file(s) checked  •  Interval: {FormatFrequency(Globals.HashFrequency)}"
-                        : $"Ready to scan with {Globals.HASHTYPE}  •  Interval: {FormatFrequency(Globals.HashFrequency)}";
+                        ? $"Last scan at {lastScanTime.Value:HH:mm:ss}  •  {lastFileCount} file(s) checked  •  {modeSummary}"
+                        : $"Ready to scan with {Globals.HASHTYPE}  •  {modeSummary}";
                 }
             }
 
@@ -1208,12 +1209,14 @@ namespace VeriHash
             }
         }
 
-        private void StartRealtimeWatcher()
+        private bool StartRealtimeWatcher()
         {
             StopRealtimeWatcher();
 
-            if (!Globals.enableRealtimeWatch || string.IsNullOrWhiteSpace(Globals.directoryToCheck) || !Directory.Exists(Globals.directoryToCheck))
-                return;
+            if (!Globals.enableRealtimeWatch ||
+                string.IsNullOrWhiteSpace(Globals.directoryToCheck) ||
+                !Directory.Exists(Globals.directoryToCheck))
+                return false;
 
             try
             {
@@ -1226,6 +1229,7 @@ namespace VeriHash
                 fileWatcher = new FileSystemWatcher(Globals.directoryToCheck)
                 {
                     IncludeSubdirectories = Globals.includeSubdirectories,
+                    InternalBufferSize = 65536,
                     NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.CreationTime
                 };
 
@@ -1236,14 +1240,26 @@ namespace VeriHash
                 fileWatcher.Changed += onFsChange;
                 fileWatcher.Deleted += onFsChange;
                 fileWatcher.Renamed += onFsRename;
+                fileWatcher.Error += (_, errArgs) =>
+                {
+                    string errMsg = errArgs.GetException()?.Message ?? "Unknown FileSystemWatcher error";
+                    Globals.Log($"Real-time watcher warning: {errMsg}. Running fallback verification scan.");
+                    if (!IsDisposed && IsHandleCreated)
+                    {
+                        BeginInvoke(() => AppendConsoleLine($"Real-time watcher warning ({errMsg}) — running verification scan.", ConsoleLevel.Warning));
+                    }
+                    _ = ScanAndWriteAsync(GetActiveScanToken(), ScanTrigger.Realtime);
+                };
                 fileWatcher.EnableRaisingEvents = true;
 
-                AppendConsoleLine("Real-time filesystem watcher active (1.5s debounce).", ConsoleLevel.Muted);
+                AppendConsoleLine("Real-time watch active (1.5s debounce).", ConsoleLevel.Muted);
+                return true;
             }
             catch (Exception ex)
             {
                 Globals.Log($"Failed to start real-time watcher: {ex.Message}");
                 AppendConsoleLine($"Real-time watcher unavailable: {ex.Message}", ConsoleLevel.Warning);
+                return false;
             }
         }
 
@@ -1353,7 +1369,7 @@ namespace VeriHash
                 if (!IsDisposed)
                 {
                     _btnScanNow.Enabled = true;
-                    if (!wasBarVisible && (scanTimer == null || !scanTimer.Enabled))
+                    if (!wasBarVisible && !_isMonitoring)
                     {
                         _scanProgressBar.Visible = false;
                         _scanProgressBar.IsRunning = false;
@@ -1391,22 +1407,43 @@ namespace VeriHash
             _scanCts = new CancellationTokenSource();
             _hasLoggedMonitoredFiles = false;
 
-            int intervalSec = Math.Max(1, Globals.HashFrequency);
-            if (scanTimer == null)
+            if (Globals.enableRealtimeWatch)
             {
-                scanTimer = new System.Timers.Timer(intervalSec * 1000);
-                scanTimer.Elapsed += ScanTimer_Elapsed;
-                scanTimer.AutoReset = true;
+                scanTimer?.Stop();
+                countdownTimer?.Stop();
+                nextScanTime = null;
+                if (!StartRealtimeWatcher())
+                {
+                    MessageBox.Show(
+                        "Unable to start the Windows real-time filesystem watcher for this folder. Switch Monitoring Mode to 'Scheduled Scans' in Settings to monitor this location.",
+                        "Real-time Watch Unavailable",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Error
+                    );
+                    return;
+                }
             }
             else
             {
-                scanTimer.Interval = intervalSec * 1000;
+                StopRealtimeWatcher();
+                int intervalSec = Math.Max(1, Globals.HashFrequency);
+                if (scanTimer == null)
+                {
+                    scanTimer = new System.Timers.Timer(intervalSec * 1000);
+                    scanTimer.Elapsed += ScanTimer_Elapsed;
+                    scanTimer.AutoReset = true;
+                }
+                else
+                {
+                    scanTimer.Interval = intervalSec * 1000;
+                }
+
+                nextScanTime = DateTime.Now.AddSeconds(intervalSec);
+                scanTimer.Start();
+                countdownTimer?.Start();
             }
 
-            nextScanTime = DateTime.Now.AddSeconds(intervalSec);
-            scanTimer.Start();
-            countdownTimer?.Start();
-            StartRealtimeWatcher();
+            _isMonitoring = true;
 
             bStart.Variant = FluentButtonVariant.Success;
             bStart.Text = "Monitoring";
@@ -1419,8 +1456,10 @@ namespace VeriHash
 
             _badgeHeaderStatus.Text = "Monitoring";
             _badgeHeaderStatus.Tone = FluentBadgeTone.Success;
-            _lblHeroTitle.Text = "Monitoring Active";
-            _lblHeroSubtitle.Text = $"Scanning {Globals.directoryToCheck}  •  Interval: {FormatFrequency(Globals.HashFrequency)}";
+            _lblHeroTitle.Text = Globals.enableRealtimeWatch ? "Real-time Watch Active" : "Monitoring Active";
+            _lblHeroSubtitle.Text = Globals.enableRealtimeWatch
+                ? $"Watching {Globals.directoryToCheck}  •  Real-time Watch"
+                : $"Scanning {Globals.directoryToCheck}  •  {FormatFrequency(Globals.HashFrequency)}";
             _toolTip.SetToolTip(_lblHeroSubtitle, _lblHeroSubtitle.Text);
             _lblFooterStatus.Text = "Running initial scan...";
 
@@ -1495,26 +1534,13 @@ namespace VeriHash
                 sw.Stop();
                 int fileCount = currentHashes.Count;
 
-                // Separate added, modified, and deleted files accurately using relative paths
-                var addedFiles = currentHashes.Keys
-                    .Where(k => !previousHashes.ContainsKey(k))
-                    .Select(k => Path.GetRelativePath(directory, k))
-                    .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
-                    .ToList();
-
-                var modifiedFiles = currentHashes
-                    .Where(kvp => previousHashes.TryGetValue(kvp.Key, out var prevHash) && prevHash != kvp.Value)
-                    .Select(kvp => Path.GetRelativePath(directory, kvp.Key))
-                    .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
-                    .ToList();
-
-                var deletedFiles = previousHashes.Keys
-                    .Except(currentHashes.Keys, StringComparer.OrdinalIgnoreCase)
-                    .Select(k => Path.GetRelativePath(directory, k))
-                    .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
-                    .ToList();
-
-                int totalChanges = addedFiles.Count + modifiedFiles.Count + deletedFiles.Count;
+                // Separate added, modified, renamed (same hash, new path), and deleted files
+                var diff = GenerateHash.DiffHashes(previousHashes, currentHashes, directory);
+                var addedFiles = diff.Added;
+                var modifiedFiles = diff.Modified;
+                var renamedFiles = diff.Renamed;
+                var deletedFiles = diff.Deleted;
+                int totalChanges = diff.TotalChanges;
 
                 // Ignore trailing filesystem metadata events that caused no actual hash changes
                 if (!isFirstScan && trigger == ScanTrigger.Realtime && totalChanges == 0 && scanErrors.Count == 0)
@@ -1525,6 +1551,7 @@ namespace VeriHash
                 previousHashes = currentHashes;
                 Globals.AddedFiles = addedFiles;
                 Globals.ChangedFiles = modifiedFiles;
+                Globals.RenamedFiles = renamedFiles;
                 Globals.DeletedFiles = deletedFiles;
 
                 lastFileCount = fileCount;
@@ -1557,11 +1584,35 @@ namespace VeriHash
                     LogError($"Scan completed in {sw.ElapsedMilliseconds}ms. Files processed: {fileCount}");
                 }
 
-                // Send webhook asynchronously if enabled and changes were detected after baseline
+                // Send webhook and/or gRPC alerts concurrently if enabled and changes were detected after baseline
                 (bool Sent, string StatusMessage)? webhookResult = null;
-                if (!captureBaseline && totalChanges > 0 && Globals.useNotifications && Globals.useWebhooks && !string.IsNullOrWhiteSpace(Globals.webhookURL))
+                GrpcAlertResult? grpcResult = null;
+                if (!captureBaseline && totalChanges > 0 && Globals.useNotifications)
                 {
-                    webhookResult = await Globals.SendWebhookAlertAsync(addedFiles, modifiedFiles, deletedFiles, ct).ConfigureAwait(false);
+                    Task<(bool Sent, string StatusMessage)>? webhookTask =
+                        (Globals.useWebhooks && !string.IsNullOrWhiteSpace(Globals.webhookURL))
+                            ? Globals.SendWebhookAlertAsync(addedFiles, modifiedFiles, renamedFiles, deletedFiles, ct)
+                            : null;
+
+                    Task<GrpcAlertResult>? grpcTask =
+                        (Globals.useGrpc && !string.IsNullOrWhiteSpace(Globals.grpcEndpoint))
+                            ? Globals.SendGrpcAlertAsync(directory, hashType, addedFiles, modifiedFiles, renamedFiles, deletedFiles, ct)
+                            : null;
+
+                    if (webhookTask != null && grpcTask != null)
+                    {
+                        await Task.WhenAll(webhookTask, grpcTask).ConfigureAwait(false);
+                        webhookResult = webhookTask.Result;
+                        grpcResult = grpcTask.Result;
+                    }
+                    else if (webhookTask != null)
+                    {
+                        webhookResult = await webhookTask.ConfigureAwait(false);
+                    }
+                    else if (grpcTask != null)
+                    {
+                        grpcResult = await grpcTask.ConfigureAwait(false);
+                    }
                 }
 
                 if (IsDisposed || !IsHandleCreated) return;
@@ -1602,6 +1653,12 @@ namespace VeriHash
                             AppendConsoleLine(line, ConsoleLevel.Warning);
                             summaryLines.AppendLine(line);
                         }
+                        if (renamedFiles.Count > 0)
+                        {
+                            string line = $"Renamed ({renamedFiles.Count}): {string.Join(", ", renamedFiles.Select(r => $"{r.From} -> {r.To}"))}";
+                            AppendConsoleLine(line, ConsoleLevel.Warning);
+                            summaryLines.AppendLine(line);
+                        }
                         if (deletedFiles.Count > 0)
                         {
                             string line = $"Deleted ({deletedFiles.Count}): {string.Join(", ", deletedFiles)}";
@@ -1614,6 +1671,14 @@ namespace VeriHash
                             AppendConsoleLine(
                                 webhookResult.Value.StatusMessage,
                                 webhookResult.Value.Sent ? ConsoleLevel.Success : ConsoleLevel.Error
+                            );
+                        }
+
+                        if (grpcResult != null)
+                        {
+                            AppendConsoleLine(
+                                grpcResult.Summary,
+                                grpcResult.Success ? ConsoleLevel.Success : ConsoleLevel.Error
                             );
                         }
 
@@ -1631,6 +1696,7 @@ namespace VeriHash
                                     directory,
                                     addedFiles,
                                     modifiedFiles,
+                                    renamedFiles,
                                     deletedFiles,
                                     RestoreFromTray
                                 );
@@ -1642,8 +1708,20 @@ namespace VeriHash
 
                             if (trayIcon != null && trayIcon.Visible)
                             {
-                                var previewNames = addedFiles.Concat(modifiedFiles).Concat(deletedFiles).Take(3).ToList();
-                                string tipBody = $"{addedFiles.Count} added, {modifiedFiles.Count} modified, {deletedFiles.Count} deleted" +
+                                var previewNames = addedFiles
+                                    .Concat(modifiedFiles)
+                                    .Concat(renamedFiles.Select(r => $"{r.From} -> {r.To}"))
+                                    .Concat(deletedFiles)
+                                    .Take(3)
+                                    .ToList();
+
+                                var counts = new List<string>();
+                                if (addedFiles.Count > 0) counts.Add($"{addedFiles.Count} added");
+                                if (modifiedFiles.Count > 0) counts.Add($"{modifiedFiles.Count} modified");
+                                if (renamedFiles.Count > 0) counts.Add($"{renamedFiles.Count} renamed");
+                                if (deletedFiles.Count > 0) counts.Add($"{deletedFiles.Count} deleted");
+
+                                string tipBody = string.Join(", ", counts) +
                                     (previewNames.Count > 0 ? $"\n{string.Join(", ", previewNames)}" : string.Empty);
 
                                 trayIcon.ShowBalloonTip(
@@ -1664,10 +1742,13 @@ namespace VeriHash
                         LogError(msg);
                     }
 
-                    _lblHeroSubtitle.Text = $"Last scan at {lastScanTime.Value:HH:mm:ss}  •  {fileCount} file(s) tracked  •  Interval: {FormatFrequency(Globals.HashFrequency)}";
+                    string modeText = Globals.enableRealtimeWatch
+                        ? "Real-time Watch"
+                        : $"Interval: {FormatFrequency(Globals.HashFrequency)}";
+                    _lblHeroSubtitle.Text = $"Last scan at {lastScanTime.Value:HH:mm:ss}  •  {fileCount} file(s) tracked  •  {modeText}";
                     _toolTip.SetToolTip(_lblHeroSubtitle, _lblHeroSubtitle.Text);
 
-                    if (scanTimer != null && scanTimer.Enabled)
+                    if (_isMonitoring)
                         UpdateCountdownStatus();
                     else
                         _lblFooterStatus.Text = $"Last scan completed at {lastScanTime.Value:HH:mm:ss} ({fileCount} files)";
@@ -1753,6 +1834,7 @@ namespace VeriHash
 
         private void bStop_Click_1(object? sender, EventArgs e)
         {
+            _isMonitoring = false;
             scanTimer?.Stop();
             StopRealtimeWatcher();
             countdownTimer?.Stop();
@@ -1877,7 +1959,7 @@ namespace VeriHash
                 trayMenu.Items.RemoveAt(2);
             }
 
-            if (scanTimer != null && scanTimer.Enabled)
+            if (_isMonitoring)
             {
                 trayMenu.Items.Insert(2, new ToolStripMenuItem("Stop Monitoring", null, (_, _) =>
                 {

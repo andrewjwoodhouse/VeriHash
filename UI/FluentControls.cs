@@ -563,6 +563,12 @@ namespace VeriHash.UI
             set => _inner.PlaceholderText = value;
         }
 
+        public bool UseSystemPasswordChar
+        {
+            get => _inner.UseSystemPasswordChar;
+            set => _inner.UseSystemPasswordChar = value;
+        }
+
         public bool UseMonospace
         {
             get => _useMonospace;
@@ -825,7 +831,7 @@ namespace VeriHash.UI
                 if (isSelected)
                 {
                     using var segPath = Windows11Theme.CreateRoundedRectPath(segRect, 4.5f);
-                    using var accentBrush = new SolidBrush(palette.Accent);
+                    using var accentBrush = new SolidBrush(Enabled ? palette.Accent : palette.SubtleDivider);
                     g.FillPath(accentBrush, segPath);
                 }
                 else if (isHovered && Enabled)
@@ -835,9 +841,9 @@ namespace VeriHash.UI
                     g.FillPath(hoverBrush, segPath);
                 }
 
-                var textColor = isSelected
-                    ? palette.AccentText
-                    : (Enabled ? palette.TextPrimary : palette.TextDisabled);
+                var textColor = !Enabled
+                    ? palette.TextDisabled
+                    : (isSelected ? palette.AccentText : palette.TextPrimary);
 
                 TextRenderer.DrawText(
                     g,

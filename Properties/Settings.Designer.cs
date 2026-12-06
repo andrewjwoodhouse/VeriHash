@@ -25,7 +25,7 @@ namespace VeriHash.Properties {
         
         [global::System.Configuration.UserScopedSettingAttribute()]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
-        [global::System.Configuration.DefaultSettingValueAttribute("600")]
+        [global::System.Configuration.DefaultSettingValueAttribute("3600")]
         public int HashFrequency {
             get {
                 return ((int)(this["HashFrequency"]));
@@ -236,6 +236,54 @@ namespace VeriHash.Properties {
             }
             set {
                 this["autoStartMonitoring"] = value;
+            }
+        }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("False")]
+        public bool useGrpc {
+            get {
+                return ((bool)(this["useGrpc"]));
+            }
+            set {
+                this["useGrpc"] = value;
+            }
+        }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("")]
+        public string grpcEndpoint {
+            get {
+                return ((string)(this["grpcEndpoint"]));
+            }
+            set {
+                this["grpcEndpoint"] = value;
+            }
+        }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("/verihash.v1.AlertService/SendFileAlert")]
+        public string grpcMethodPath {
+            get {
+                return ((string)(this["grpcMethodPath"]));
+            }
+            set {
+                this["grpcMethodPath"] = value;
+            }
+        }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("")]
+        public string grpcAuthToken {
+            get {
+                return ((string)(this["grpcAuthToken"]));
+            }
+            set {
+                this["grpcAuthToken"] = value;
             }
         }
     }

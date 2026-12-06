@@ -25,13 +25,13 @@ It also includes a built-in **Verify File** checksum tool for quickly hashing an
 ### Cryptographic Monitoring & Persistent Baselines
 - **Multi-Algorithm Support:** Hash files with **SHA-1**, **SHA-256**, or **SHA-512** in a single streaming pass with retry handling for transiently locked files (`FileShare.ReadWrite`).
 - **Persistent Baseline Across Restarts:** Automatically reloads the previous hash snapshot (`JSON`, `CSV`, or `Plaintext`) on launch so changes made while VeriHash was closed or during a reboot are caught on the next scan.
-- **Granular Change Detection:** Separately tracks and color-codes **added**, **modified**, and **deleted** files using relative paths.
+- **Granular Change Detection:** Separately tracks and color-codes **added**, **modified**, **renamed** (matched by identical cryptographic hash), and **deleted** files using relative paths.
 - **Recursive Subfolder Scanning:** Optionally monitor nested subdirectories with automatic path validation that prevents placing the hash snapshot or log file inside the monitored directory tree.
 - **Wildcard Exclusion Filters:** Ignore noisy temporary or metadata files and folders (e.g., `*.tmp, ~$*, Thumbs.db, desktop.ini, .git, node_modules`).
 
-### Real-Time Watch & Flexible Scheduling
-- **Scheduled Integrity Scans:** Run thread-safe background scans every `10 sec`, `10 min`, `12 hrs`, or `24 hrs` with a live next-scan countdown in the status bar.
-- **Real-Time Watch Mode (Optional):** Uses a debounced `FileSystemWatcher` (1.5s settle window) alongside scheduled scans to catch file additions, edits, renames, and deletions within seconds.
+### Two Clean Monitoring Modes
+- **Scheduled Scans:** Run thread-safe background scans on a fixed interval (`15 min`, `1 hour`, `6 hours`, or `24 hours`) with a live next-scan countdown — recommended for network shares (SMB/NAS), cloud-synced folders, or busy directories.
+- **Real-Time Watch:** Uses a debounced Windows `FileSystemWatcher` (1.5s settle window) for near-instant change alerts with minimal idle CPU and disk usage — ideal for local NTFS folders.
 - **On-Demand Scanning:** Trigger an immediate check anytime via **Scan Now** (`F5`) from the main dashboard or system tray menu.
 
 ### Single-File Checksum Verifier (`Verify File`)
@@ -39,8 +39,9 @@ It also includes a built-in **Verify File** checksum tool for quickly hashing an
 - **Instant Checksum Matching:** Paste an expected hash to get live **Verified Match** (with auto-detected algorithm) or **Mismatch** feedback, plus one-click **Copy** buttons for each checksum.
 
 ### Alerts, Startup & Reporting
-- **Windows System Tray & Startup:** Supports **Start with Windows** (launches minimized via `--minimized`), **Auto-start Monitoring**, **Minimize to Tray**, **Close to Tray**, and clickable Windows tray balloon alerts.
-- **Customizable Webhooks:** Delivers HTTP/HTTPS `POST` JSON alerts using customizable `{timestamp}` and `{files}` payload templates, complete with a built-in **Test Webhook** validator and live response viewer.
+- **Windows System Tray & Startup:** Supports **Start with Windows** (launches minimized via `--minimized`), **Auto-start Monitoring**, **Minimize to Tray**, **Close to Tray**, and non-focus-stealing Windows 11 desktop toast alerts (with a built-in **Test Desktop Notification** button).
+- **HTTP JSON Webhooks:** Delivers HTTP/HTTPS `POST` JSON alerts using customizable `{timestamp}` and `{files}` payload templates, with a built-in **Test Webhook** validator and live response viewer.
+- **gRPC Alerts (HTTP/2 + Protobuf):** Sends strongly-typed `FileAlertRequest` Protobuf messages over native HTTP/2 (`https://` h2 or `http://` h2c) with optional `Authorization: Bearer` metadata and a built-in **Test gRPC** validator. See [Protos/verihash_alerts.proto](Protos/verihash_alerts.proto).
 - **Atomic Snapshots & Session Reports:** Writes hash snapshots atomically in **JSON**, **CSV**, or **Plaintext**, maintains a persistent timestamped log file, and supports one-click **Export Report** from the live activity console.
 
 ### Modern Windows 11 Fluent UI
@@ -89,18 +90,21 @@ Or open `VeriHash.sln` in **Visual Studio 2022+** and press **F5**.
 - **Hashing & Schedule**
   - **Hash Algorithm:** `SHA-1`, `SHA-256`, or `SHA-512`.
   - **Output Format:** `Plaintext`, `CSV`, or `JSON`.
-  - **Scan Frequency:** `10 sec`, `10 min`, `12 hrs`, or `24 hrs`.
-  - **Real-time Watch:** Trigger debounced scans immediately on filesystem changes.
-- **Startup & System Tray**
+  - **Monitoring Mode:** Choose either **Scheduled Scans** (checks on a fixed interval — recommended for network shares, cloud-synced folders, or high-churn directories) or **Real-time Watch** (instant ~1.5s alerts via Windows `FileSystemWatcher` — ideal for local NTFS folders).
+  - **Scan Frequency:** `15 min`, `1 hour`, `6 hours`, or `24 hours` (applies when **Scheduled Scans** is selected).
+- **Appearance, Startup & System Tray**
+  - **App Theme:** Choose **System**, **Light**, or **Dark** (live-previewed and persisted across restarts).
   - **Start with Windows:** Registers/removes VeriHash in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` with `--minimized`.
   - **Auto-start Monitoring:** Starts monitoring immediately upon launch when configuration is complete.
   - **Minimize to Tray / Close to Tray:** Keep VeriHash running quietly in the notification area.
 
 Click **OK** to validate and persist all changes.
 
-### 2. Notifications & Webhooks (`Notifications`)
-- Toggle **Send Notifications** to enable Windows tray balloon alerts.
-- Toggle **Webhook Alerts**, enter a valid `http://` or `https://` endpoint URL, customize the JSON payload template, and click **Test Webhook** to verify connectivity before clicking **OK**.
+### 2. Notifications, Webhooks & gRPC (`Notifications`)
+- **Enable Notifications:** Turns all notification channels on or off.
+- **Desktop Notifications:** Toggle Windows 11 desktop popup alerts when minimized or in the system tray, and click **Test Desktop Notification** to preview an alert immediately.
+- **Webhook Alerts:** Toggle webhooks, enter a valid `http://` or `https://` endpoint URL, customize the JSON payload template, and click **Test Webhook** to verify connectivity.
+- **gRPC Alerts (HTTP/2 + Protobuf):** Toggle gRPC alerts, enter your gRPC server endpoint (`https://host:5001` or `http://localhost:5000` for cleartext h2c), service method path (default `/verihash.v1.AlertService/SendFileAlert`), and optional Bearer token, then click **Test gRPC** to send a sample `FileAlertRequest` and inspect `grpc-status` and the decoded `FileAlertResponse`.
 
 **Default Webhook Payload Template:**
 ```json
@@ -115,6 +119,7 @@ When changes are detected, `{files}` expands to:
 {
   "added": ["new-report.docx"],
   "changed": ["config/app.json"],
+  "renamed": [{ "from": "draft.txt", "to": "final.txt" }],
   "deleted": ["old-backup.zip"]
 }
 ```
@@ -132,7 +137,6 @@ When changes are detected, `{files}` expands to:
 | **Open Folder** | Open the monitored folder in File Explorer |
 | **Export Report** | Save the current Activity & Alerts feed with scan metadata to a `.txt` report |
 | **Open Log File** | Open the persistent log file in Notepad |
-| **Light / Dark** | Switch between Windows 11 Light and Dark themes (persisted across restarts) |
 
 ---
 
@@ -191,12 +195,16 @@ VeriHash/
 ├── AboutBox.cs                 # Theme-aware WebView2 About dialog
 ├── SplashScreen.cs             # Startup splash card
 ├── GenerateHash.cs             # Single-pass scanner, baseline loader, exclusions & atomic writer
-├── Globals.cs                  # Persisted settings, Windows startup helper, logging & webhook client
+├── GrpcAlertClient.cs          # Native .NET 8 HTTP/2 + Protobuf v3 gRPC alert client
+├── Globals.cs                  # Persisted settings, Windows startup helper, logging & alert dispatch
 ├── Program.cs                  # Entry point with PerMonitorV2 DPI & --minimized support
 ├── Program2.cs                 # Headless batch scan helper
+├── Protos/
+│   └── verihash_alerts.proto   # Protobuf v3 contract for gRPC AlertService receivers
 ├── UI/
 │   ├── Windows11Theme.cs       # Light/Dark palettes, typography & Windows 11 DWM chrome
-│   └── FluentControls.cs       # Custom WinUI 3–styled cards, buttons, toggles, badges & inputs
+│   ├── FluentControls.cs       # Custom WinUI 3–styled cards, buttons, toggles, badges & inputs
+│   └── DesktopToastNotification.cs # Windows 11 desktop alert popup when minimized/in tray
 └── Resources/
     └── verihash.png            # Application logo
 ```

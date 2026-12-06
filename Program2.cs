@@ -35,27 +35,15 @@ namespace VeriHash
                 cancellationToken
             );
 
-            var added = currentHashes.Keys
-                .Where(k => !previousHashes.ContainsKey(k))
-                .Select(k => Path.GetRelativePath(directory, k))
-                .ToList();
-
-            var modified = currentHashes
-                .Where(kvp => previousHashes.TryGetValue(kvp.Key, out var prev) && prev != kvp.Value)
-                .Select(kvp => Path.GetRelativePath(directory, kvp.Key))
-                .ToList();
-
-            var deleted = previousHashes.Keys
-                .Except(currentHashes.Keys, StringComparer.OrdinalIgnoreCase)
-                .Select(k => Path.GetRelativePath(directory, k))
-                .ToList();
+            var diff = GenerateHash.DiffHashes(previousHashes, currentHashes, directory);
 
             Globals.SaveCurrentHashes(outputFile, currentHashes);
 
-            if (added.Count > 0 || modified.Count > 0 || deleted.Count > 0)
+            if (diff.TotalChanges > 0)
             {
-                Globals.Log($"Headless scan changes — Added: {added.Count}, Modified: {modified.Count}, Deleted: {deleted.Count}");
-                await Globals.SendWebhookAlertAsync(added, modified, deleted, cancellationToken);
+                Globals.Log($"Headless scan changes — Added: {diff.Added.Count}, Modified: {diff.Modified.Count}, Renamed: {diff.Renamed.Count}, Deleted: {diff.Deleted.Count}");
+                await Globals.SendWebhookAlertAsync(diff.Added, diff.Modified, diff.Renamed, diff.Deleted, cancellationToken);
+                await Globals.SendGrpcAlertAsync(directory, Globals.HASHTYPE, diff.Added, diff.Modified, diff.Renamed, diff.Deleted, cancellationToken);
             }
         }
     }

@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package verihash.v1;
+
+option csharp_namespace = "VeriHash.Grpc.V1";
+
+// gRPC service implemented by remote alert receivers for VeriHash notifications.
+service AlertService {
+  rpc SendFileAlert (FileAlertRequest) returns (FileAlertResponse);
+}
+
+message RenamedFileEntry {
+  string from = 1;
+  string to = 2;
+}
+
+message FileAlertRequest {
+  string timestamp = 1;
+  string directory = 2;
+  string algorithm = 3;
+  string alert_type = 4;
+  repeated string added = 5;
+  repeated string modified = 6;
+  repeated RenamedFileEntry renamed = 7;
+  repeated string deleted = 8;
+  bool is_test = 9;
+}
+
+message FileAlertResponse {
+  bool accepted = 1;
+  string message = 2;
+}
+

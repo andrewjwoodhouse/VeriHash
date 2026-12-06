@@ -12,6 +12,7 @@ namespace VeriHash
         private string? _directoryToCheck;
         private string? _hashOutputFilename;
         private string? _logFilename;
+        private readonly AppThemeMode _initialThemeMode;
 
         private FluentTextBox _txtScanDir = null!;
         private FluentTextBox _txtHashOutputFile = null!;
@@ -20,10 +21,11 @@ namespace VeriHash
 
         private FluentSegmentedControl _segHashType = null!;
         private FluentSegmentedControl _segOutputFormat = null!;
+        private FluentSegmentedControl _segMonitoringMode = null!;
         private FluentSegmentedControl _segHashFrequency = null!;
+        private FluentSegmentedControl _segThemeMode = null!;
 
         private FluentToggleSwitch _swIncludeSubdirs = null!;
-        private FluentToggleSwitch _swRealtimeWatch = null!;
         private FluentToggleSwitch _swRunAtStartup = null!;
         private FluentToggleSwitch _swAutoStart = null!;
         private FluentToggleSwitch _swTrayMin = null!;
@@ -46,6 +48,7 @@ namespace VeriHash
             _directoryToCheck = Globals.directoryToCheck;
             _hashOutputFilename = Globals.hashOutputFilename;
             _logFilename = Globals.logFilename;
+            _initialThemeMode = Windows11Theme.Mode;
 
             BuildModernUI();
             PopulateValues();
@@ -229,14 +232,14 @@ namespace VeriHash
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 ColumnCount = 2,
-                RowCount = 3,
+                RowCount = 4,
                 Margin = Padding.Empty,
                 Padding = Padding.Empty,
                 BackColor = Color.Transparent
             };
             hashTable.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             hashTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            for (int r = 0; r < 3; r++)
+            for (int r = 0; r < 4; r++)
                 hashTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             int segHeight = Math.Max(DpiScale(36), TextRenderer.MeasureText("Ag", Windows11Theme.BodyStrong).Height + DpiScale(16));
@@ -259,47 +262,119 @@ namespace VeriHash
             });
             _segOutputFormat.SelectedIndexChanged += (_, _) => ValidateOKButton();
 
+            _segMonitoringMode = new FluentSegmentedControl { Dock = DockStyle.Fill, Height = segHeight, Margin = new Padding(0, DpiScale(4), 0, DpiScale(4)) };
+            _segMonitoringMode.SetOptions(new[]
+            {
+                new SegmentedOption("Scheduled", "Scheduled Scans"),
+                new SegmentedOption("Realtime", "Real-time Watch")
+            });
+            _segMonitoringMode.SelectedIndexChanged += (_, _) => UpdateScheduleState();
+
             _segHashFrequency = new FluentSegmentedControl { Dock = DockStyle.Fill, Height = segHeight, Margin = new Padding(0, DpiScale(4), 0, DpiScale(4)) };
             _segHashFrequency.SetOptions(new[]
             {
-                new SegmentedOption("10", "10 sec"),
-                new SegmentedOption("600", "10 min"),
-                new SegmentedOption("43200", "12 hrs"),
-                new SegmentedOption("86400", "24 hrs")
+                new SegmentedOption("900", "15 min"),
+                new SegmentedOption("3600", "1 hour"),
+                new SegmentedOption("21600", "6 hours"),
+                new SegmentedOption("86400", "24 hours")
             });
             _segHashFrequency.SelectedIndexChanged += (_, _) => ValidateOKButton();
 
             AddOptionRow(hashTable, 0, "Hash Algorithm", _segHashType);
             AddOptionRow(hashTable, 1, "Output Format", _segOutputFormat);
-            AddOptionRow(hashTable, 2, "Scan Frequency", _segHashFrequency);
+            AddOptionRow(hashTable, 2, "Monitoring Mode", _segMonitoringMode);
+            AddOptionRow(hashTable, 3, "Scan Frequency", _segHashFrequency);
 
             hashBody.Controls.Add(hashTable, 0, 1);
 
-            var realtimeRow = new TableLayoutPanel
+            var guidanceCard = new FluentCard
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                UseSecondarySurface = true,
+                CornerRadius = 6,
+                Margin = new Padding(0, DpiScale(8), 0, 0),
+                Padding = new Padding(DpiScale(12), DpiScale(10), DpiScale(12), DpiScale(10))
+            };
+
+            var guidanceStack = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 1,
+                RowCount = 2,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            guidanceStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            guidanceStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            guidanceStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            int maxInfoWidth = DpiScale(580);
+            var lblRealtimeTip = CreateLabel(
+                "Real-time Watch: Detects changes within ~1.5s using Windows FileSystemWatcher with minimal idle CPU/disk usage. Best for local NTFS folders; not recommended for network shares (SMB/NAS), cloud-synced folders, or very busy directories with heavy bursts of edits where OS events can be missed.",
+                Windows11Theme.Caption,
+                false
+            );
+            lblRealtimeTip.MaximumSize = new Size(maxInfoWidth, 0);
+            lblRealtimeTip.Margin = new Padding(0, 0, 0, DpiScale(4));
+
+            var lblScheduledTip = CreateLabel(
+                "Scheduled Scans: Reliably hashes the folder on a fixed interval. Recommended for network drives, cloud-synced folders, or high-churn directories.",
+                Windows11Theme.Caption,
+                false
+            );
+            lblScheduledTip.MaximumSize = new Size(maxInfoWidth, 0);
+            lblScheduledTip.Margin = Padding.Empty;
+
+            guidanceStack.Controls.Add(lblRealtimeTip, 0, 0);
+            guidanceStack.Controls.Add(lblScheduledTip, 0, 1);
+            guidanceCard.Controls.Add(guidanceStack);
+
+            hashBody.RowCount = 3;
+            hashBody.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            hashBody.Controls.Add(guidanceCard, 0, 2);
+
+            // Card 3: Appearance, Startup & System Tray
+            var trayCard = CreateSectionCard("Appearance, Startup & System Tray", out var trayBody);
+            trayCard.Margin = Padding.Empty;
+
+            var themeTable = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 ColumnCount = 2,
                 RowCount = 1,
-                Margin = new Padding(0, DpiScale(8), 0, 0),
+                Margin = new Padding(0, 0, 0, DpiScale(8)),
                 Padding = Padding.Empty,
                 BackColor = Color.Transparent
             };
-            realtimeRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            realtimeRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            realtimeRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            themeTable.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            themeTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            themeTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-            _swRealtimeWatch = new FluentToggleSwitch { Anchor = AnchorStyles.Right, Margin = new Padding(DpiScale(12), 0, 0, 0) };
-            AddToggleRow(realtimeRow, 0, "Real-time Watch (Instant Alerts)", "Trigger a debounced integrity check immediately when files change on disk", _swRealtimeWatch);
-
-            hashBody.RowCount = 3;
-            hashBody.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            hashBody.Controls.Add(realtimeRow, 0, 2);
-
-            // Card 3: Startup, Window & System Tray
-            var trayCard = CreateSectionCard("Startup & System Tray", out var trayBody);
-            trayCard.Margin = Padding.Empty;
+            _segThemeMode = new FluentSegmentedControl { Dock = DockStyle.Fill, Height = segHeight, Margin = new Padding(0, DpiScale(2), 0, DpiScale(2)) };
+            _segThemeMode.SetOptions(new[]
+            {
+                new SegmentedOption("System", "System"),
+                new SegmentedOption("Light", "Light"),
+                new SegmentedOption("Dark", "Dark")
+            });
+            _segThemeMode.SelectedIndexChanged += (_, _) =>
+            {
+                if (Enum.TryParse<AppThemeMode>(_segThemeMode.SelectedValue, true, out var mode))
+                {
+                    Windows11Theme.Mode = mode;
+                    Windows11Theme.ApplyWindowChrome(this);
+                    ApplyTheme();
+                    Invalidate(true);
+                }
+            };
+            AddOptionRow(themeTable, 0, "App Theme", _segThemeMode);
 
             var trayTable = new TableLayoutPanel
             {
@@ -327,7 +402,10 @@ namespace VeriHash
             AddToggleRow(trayTable, 2, "Minimize to Tray", "Hide VeriHash in the notification area when minimized", _swTrayMin);
             AddToggleRow(trayTable, 3, "Close to Tray", "Keep running in the background when the window is closed", _swCloseToTray);
 
-            trayBody.Controls.Add(trayTable, 0, 1);
+            trayBody.RowCount = 3;
+            trayBody.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            trayBody.Controls.Add(themeTable, 0, 1);
+            trayBody.Controls.Add(trayTable, 0, 2);
 
             bodyStack.Controls.Add(pathsCard, 0, 0);
             bodyStack.Controls.Add(hashCard, 0, 1);
@@ -535,15 +613,31 @@ namespace VeriHash
             _segOutputFormat.SelectedValue = string.IsNullOrWhiteSpace(Globals.hashOutputFormat) ? "JSON" : Globals.hashOutputFormat;
             _segHashFrequency.SelectedValue = Globals.HashFrequency.ToString();
             if (_segHashFrequency.SelectedIndex == -1)
-                _segHashFrequency.SelectedValue = "600";
+            {
+                _segHashFrequency.SelectedValue = Globals.HashFrequency <= 900 ? "900"
+                    : Globals.HashFrequency <= 3600 ? "3600"
+                    : Globals.HashFrequency <= 21600 ? "21600"
+                    : "86400";
+            }
 
+            _segThemeMode.SelectedValue = Windows11Theme.Mode.ToString();
             _swIncludeSubdirs.Checked = Globals.includeSubdirectories;
             _txtExcludePatterns.Text = Globals.excludePatterns;
-            _swRealtimeWatch.Checked = Globals.enableRealtimeWatch;
+            _segMonitoringMode.SelectedValue = Globals.enableRealtimeWatch ? "Realtime" : "Scheduled";
             _swRunAtStartup.Checked = Globals.IsRunAtWindowsStartupEnabled();
             _swAutoStart.Checked = Globals.autoStartMonitoring;
             _swTrayMin.Checked = Globals.minimizeToTray;
             _swCloseToTray.Checked = Globals.closeToTray;
+
+            UpdateScheduleState();
+        }
+
+        private void UpdateScheduleState()
+        {
+            bool isRealtime = string.Equals(_segMonitoringMode.SelectedValue, "Realtime", StringComparison.OrdinalIgnoreCase);
+            _segHashFrequency.Enabled = !isRealtime;
+            _segHashFrequency.Cursor = isRealtime ? Cursors.Default : Cursors.Hand;
+            _segHashFrequency.Invalidate();
         }
 
         private void ApplyTheme()
@@ -670,10 +764,10 @@ namespace VeriHash
             Globals.logFilename = _logFilename;
             Globals.HASHTYPE = _segHashType.SelectedValue ?? "SHA512";
             Globals.hashOutputFormat = _segOutputFormat.SelectedValue ?? "JSON";
-            Globals.HashFrequency = int.Parse(_segHashFrequency.SelectedValue ?? "600");
+            Globals.HashFrequency = int.Parse(_segHashFrequency.SelectedValue ?? "3600");
             Globals.includeSubdirectories = _swIncludeSubdirs.Checked;
             Globals.excludePatterns = _txtExcludePatterns.Text.Trim();
-            Globals.enableRealtimeWatch = _swRealtimeWatch.Checked;
+            Globals.enableRealtimeWatch = string.Equals(_segMonitoringMode.SelectedValue, "Realtime", StringComparison.OrdinalIgnoreCase);
             Globals.autoStartMonitoring = _swAutoStart.Checked;
             Globals.minimizeToTray = _swTrayMin.Checked;
             Globals.closeToTray = _swCloseToTray.Checked;
@@ -689,6 +783,15 @@ namespace VeriHash
         {
             DialogResult = DialogResult.Cancel;
             Close();
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (DialogResult != DialogResult.OK && Windows11Theme.Mode != _initialThemeMode)
+            {
+                Windows11Theme.Mode = _initialThemeMode;
+            }
+            base.OnFormClosing(e);
         }
     }
 }

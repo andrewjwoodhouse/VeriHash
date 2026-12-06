@@ -20,12 +20,99 @@ namespace VeriHash
         public string Sha512 { get; init; } = string.Empty;
     }
 
+    public sealed record RenamedFile(string From, string To)
+    {
+        public override string ToString() => $"{From} -> {To}";
+    }
+
+    public sealed class ScanDiffResult
+    {
+        public List<string> Added { get; init; } = new();
+        public List<string> Modified { get; init; } = new();
+        public List<RenamedFile> Renamed { get; init; } = new();
+        public List<string> Deleted { get; init; } = new();
+
+        public int TotalChanges => Added.Count + Modified.Count + Renamed.Count + Deleted.Count;
+    }
+
     public static class GenerateHash
     {
         private static readonly JsonSerializerOptions IndentedJsonOptions = new()
         {
             WriteIndented = true
         };
+
+        /// <summary>
+        /// Compares previous and current hash maps to classify added, modified, renamed (same hash, new path), and deleted files.
+        /// </summary>
+        public static ScanDiffResult DiffHashes(
+            IReadOnlyDictionary<string, string> previousHashes,
+            IReadOnlyDictionary<string, string> currentHashes,
+            string baseDirectory)
+        {
+            var modified = currentHashes
+                .Where(kvp => previousHashes.TryGetValue(kvp.Key, out var prevHash) && !string.Equals(prevHash, kvp.Value, StringComparison.OrdinalIgnoreCase))
+                .Select(kvp => Path.GetRelativePath(baseDirectory, kvp.Key))
+                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var rawAdded = currentHashes.Keys
+                .Where(k => !previousHashes.ContainsKey(k))
+                .OrderBy(k => Path.GetRelativePath(baseDirectory, k), StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var rawDeleted = previousHashes.Keys
+                .Where(k => !currentHashes.ContainsKey(k))
+                .OrderBy(k => Path.GetRelativePath(baseDirectory, k), StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            // Group deleted files by their prior hash so 1-to-1 renames/moves with identical hashes are paired deterministically
+            var deletedByHash = new Dictionary<string, Queue<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var delPath in rawDeleted)
+            {
+                string oldHash = previousHashes[delPath];
+                if (!deletedByHash.TryGetValue(oldHash, out var queue))
+                {
+                    queue = new Queue<string>();
+                    deletedByHash[oldHash] = queue;
+                }
+                queue.Enqueue(delPath);
+            }
+
+            var added = new List<string>();
+            var renamed = new List<RenamedFile>();
+
+            foreach (var addPath in rawAdded)
+            {
+                string newHash = currentHashes[addPath];
+                if (deletedByHash.TryGetValue(newHash, out var queue) && queue.Count > 0)
+                {
+                    string oldPath = queue.Dequeue();
+                    renamed.Add(new RenamedFile(
+                        Path.GetRelativePath(baseDirectory, oldPath),
+                        Path.GetRelativePath(baseDirectory, addPath)
+                    ));
+                }
+                else
+                {
+                    added.Add(Path.GetRelativePath(baseDirectory, addPath));
+                }
+            }
+
+            var deleted = deletedByHash.Values
+                .SelectMany(q => q)
+                .Select(p => Path.GetRelativePath(baseDirectory, p))
+                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            return new ScanDiffResult
+            {
+                Added = added,
+                Modified = modified,
+                Renamed = renamed,
+                Deleted = deleted
+            };
+        }
 
         /// <summary>
         /// Splits a comma/semicolon-separated exclusion list into trimmed wildcard patterns.

@@ -3,7 +3,7 @@
   <Profiles />
   <Settings>
     <Setting Name="HashFrequency" Type="System.Int32" Scope="User">
-      <Value Profile="(Default)">600</Value>
+      <Value Profile="(Default)">3600</Value>
     </Setting>
     <Setting Name="hashOutputFilename" Type="System.String" Scope="User">
       <Value Profile="(Default)" />
@@ -55,6 +55,18 @@
     </Setting>
     <Setting Name="autoStartMonitoring" Type="System.Boolean" Scope="User">
       <Value Profile="(Default)">False</Value>
+    </Setting>
+    <Setting Name="useGrpc" Type="System.Boolean" Scope="User">
+      <Value Profile="(Default)">False</Value>
+    </Setting>
+    <Setting Name="grpcEndpoint" Type="System.String" Scope="User">
+      <Value Profile="(Default)" />
+    </Setting>
+    <Setting Name="grpcMethodPath" Type="System.String" Scope="User">
+      <Value Profile="(Default)">/verihash.v1.AlertService/SendFileAlert</Value>
+    </Setting>
+    <Setting Name="grpcAuthToken" Type="System.String" Scope="User">
+      <Value Profile="(Default)" />
     </Setting>
   </Settings>
 </SettingsFile>

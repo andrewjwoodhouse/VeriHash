@@ -19,7 +19,7 @@ namespace VeriHash
         public const string APP_NAME = "VeriHash";
         public const string APP_VERSION = "1.0.0";
         public static string HASHTYPE = "SHA512";
-        public static int HashFrequency = 600;
+        public static int HashFrequency = 3600;
         public static string? hashOutputFilename;
         public static string? hashOutputFormat = "JSON";
         public static string? directoryToCheck;
@@ -29,6 +29,10 @@ namespace VeriHash
         public static bool useDesktopNotifications = true;
         public static bool useWebhooks = false;
         public static string webhookPayloadTemplate = "{\"timestamp\":\"{timestamp}\",\"files\":{files}}";
+        public static bool useGrpc = false;
+        public static string grpcEndpoint = "";
+        public static string grpcMethodPath = GrpcAlertClient.DefaultMethodPath;
+        public static string grpcAuthToken = "";
         public static bool minimizeToTray = true;
         public static bool closeToTray = true;
         public static bool includeSubdirectories = false;
@@ -40,6 +44,7 @@ namespace VeriHash
         public static List<string> AddedFiles { get; set; } = new();
         public static List<string> DeletedFiles { get; set; } = new();
         public static List<string> ChangedFiles { get; set; } = new();
+        public static List<RenamedFile> RenamedFiles { get; set; } = new();
 
         public static readonly HttpClient SharedHttpClient = new()
         {
@@ -51,7 +56,7 @@ namespace VeriHash
         /// </summary>
         public static void LoadSettings()
         {
-            HashFrequency = Properties.Settings.Default.HashFrequency > 0 ? Properties.Settings.Default.HashFrequency : 600;
+            HashFrequency = Properties.Settings.Default.HashFrequency > 0 ? Properties.Settings.Default.HashFrequency : 3600;
             hashOutputFilename = Properties.Settings.Default.hashOutputFilename;
             hashOutputFormat = string.IsNullOrWhiteSpace(Properties.Settings.Default.hashOutputFormat)
                 ? "JSON"
@@ -67,6 +72,13 @@ namespace VeriHash
             webhookURL = Properties.Settings.Default.webhookUrl ?? string.Empty;
             if (!string.IsNullOrWhiteSpace(Properties.Settings.Default.webhookPayloadTemplate))
                 webhookPayloadTemplate = Properties.Settings.Default.webhookPayloadTemplate;
+
+            useGrpc = Properties.Settings.Default.useGrpc;
+            grpcEndpoint = Properties.Settings.Default.grpcEndpoint ?? string.Empty;
+            grpcMethodPath = string.IsNullOrWhiteSpace(Properties.Settings.Default.grpcMethodPath)
+                ? GrpcAlertClient.DefaultMethodPath
+                : Properties.Settings.Default.grpcMethodPath;
+            grpcAuthToken = Properties.Settings.Default.grpcAuthToken ?? string.Empty;
 
             minimizeToTray = Properties.Settings.Default.minimizeToTray;
             closeToTray = Properties.Settings.Default.closeToTray;
@@ -190,6 +202,7 @@ namespace VeriHash
         public static async Task<(bool Sent, string StatusMessage)> SendWebhookAlertAsync(
             IReadOnlyList<string> added,
             IReadOnlyList<string> changed,
+            IReadOnlyList<RenamedFile> renamed,
             IReadOnlyList<string> deleted,
             CancellationToken ct = default)
         {
@@ -201,6 +214,7 @@ namespace VeriHash
             {
                 added,
                 changed,
+                renamed = renamed.Select(r => new { from = r.From, to = r.To }).ToList(),
                 deleted
             };
             string filesJson = JsonSerializer.Serialize(filesSummary);
@@ -223,7 +237,7 @@ namespace VeriHash
                 jsonPayload = JsonSerializer.Serialize(new
                 {
                     timestamp,
-                    alert = deleted.Count > 0 ? "FileDeleted" : "FileChangeAlert",
+                    alert = deleted.Count > 0 ? "FileDeleted" : renamed.Count > 0 && changed.Count == 0 && added.Count == 0 ? "FileRenamed" : "FileChangeAlert",
                     files = filesSummary
                 });
             }
@@ -250,6 +264,42 @@ namespace VeriHash
                 Log(err);
                 return (false, err);
             }
+        }
+
+        /// <summary>
+        /// Sends a gRPC alert over HTTP/2 + Protobuf when notifications and gRPC alerts are enabled.
+        /// </summary>
+        public static Task<GrpcAlertResult> SendGrpcAlertAsync(
+            string directory,
+            string algorithm,
+            IReadOnlyList<string> added,
+            IReadOnlyList<string> changed,
+            IReadOnlyList<RenamedFile> renamed,
+            IReadOnlyList<string> deleted,
+            CancellationToken ct = default)
+        {
+            if (!useNotifications || !useGrpc || string.IsNullOrWhiteSpace(grpcEndpoint))
+            {
+                return Task.FromResult(new GrpcAlertResult
+                {
+                    Success = false,
+                    Summary = "gRPC disabled"
+                });
+            }
+
+            return GrpcAlertClient.SendAlertAsync(
+                grpcEndpoint,
+                grpcMethodPath,
+                grpcAuthToken,
+                directory,
+                algorithm,
+                added,
+                changed,
+                renamed,
+                deleted,
+                isTest: false,
+                ct: ct
+            );
         }
 
         /// <summary>

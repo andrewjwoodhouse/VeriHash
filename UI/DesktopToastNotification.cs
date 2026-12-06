@@ -51,13 +51,16 @@ namespace VeriHash.UI
             string monitoredFolder,
             IReadOnlyList<string> added,
             IReadOnlyList<string> modified,
+            IReadOnlyList<RenamedFile> renamed,
             IReadOnlyList<string> deleted,
             Action onOpenApp)
         {
             _onOpenApp = onOpenApp;
 
             var palette = Windows11Theme.Current;
-            _accentStripeColor = deleted.Count > 0 ? palette.Danger : palette.Warning;
+            _accentStripeColor = deleted.Count > 0
+                ? palette.Danger
+                : (modified.Count > 0 || added.Count > 0 ? palette.Warning : palette.Accent);
 
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
@@ -68,7 +71,7 @@ namespace VeriHash.UI
             DoubleBuffered = true;
             BackColor = palette.CardBackground;
 
-            BuildUI(monitoredFolder, added, modified, deleted);
+            BuildUI(monitoredFolder, added, modified, renamed, deleted);
 
             _dismissTimer = new System.Windows.Forms.Timer { Interval = 10000 };
             _dismissTimer.Tick += (_, _) =>
@@ -84,6 +87,7 @@ namespace VeriHash.UI
             string monitoredFolder,
             IReadOnlyList<string> added,
             IReadOnlyList<string> modified,
+            IReadOnlyList<RenamedFile> renamed,
             IReadOnlyList<string> deleted,
             Action onOpenApp)
         {
@@ -100,7 +104,7 @@ namespace VeriHash.UI
                 }
             }
 
-            var toast = new DesktopToastNotification(monitoredFolder, added, modified, deleted, onOpenApp);
+            var toast = new DesktopToastNotification(monitoredFolder, added, modified, renamed, deleted, onOpenApp);
             _activeToast = toast;
 
             // Ensure handle is created, position on active monitor, and force TopMost without stealing focus
@@ -134,6 +138,7 @@ namespace VeriHash.UI
             string monitoredFolder,
             IReadOnlyList<string> added,
             IReadOnlyList<string> modified,
+            IReadOnlyList<RenamedFile> renamed,
             IReadOnlyList<string> deleted)
         {
             var palette = Windows11Theme.Current;
@@ -277,6 +282,16 @@ namespace VeriHash.UI
                     Margin = new Padding(0, 0, DpiScale(6), DpiScale(4))
                 });
             }
+            if (renamed.Count > 0)
+            {
+                badgesFlow.Controls.Add(new FluentBadge
+                {
+                    Text = $"{renamed.Count} Renamed",
+                    Tone = FluentBadgeTone.Accent,
+                    ShowDot = true,
+                    Margin = new Padding(0, 0, DpiScale(6), DpiScale(4))
+                });
+            }
             if (deleted.Count > 0)
             {
                 badgesFlow.Controls.Add(new FluentBadge
@@ -292,9 +307,10 @@ namespace VeriHash.UI
             var previewLines = new List<string>();
             foreach (var f in added.Take(3)) previewLines.Add($"• Added: {f}");
             foreach (var f in modified.Take(3)) previewLines.Add($"• Modified: {f}");
+            foreach (var r in renamed.Take(3)) previewLines.Add($"• Renamed: {r.From} → {r.To}");
             foreach (var f in deleted.Take(3)) previewLines.Add($"• Deleted: {f}");
 
-            int totalChanges = added.Count + modified.Count + deleted.Count;
+            int totalChanges = added.Count + modified.Count + renamed.Count + deleted.Count;
             const int maxLines = 4;
             if (previewLines.Count > maxLines)
             {
