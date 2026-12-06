@@ -216,6 +216,18 @@ namespace VeriHash
   li:last-child {{
     margin-bottom: 0;
   }}
+  strong {{
+    color: var(--text);
+    font-weight: 600;
+  }}
+  code {{
+    font-family: 'Cascadia Mono', 'Consolas', monospace;
+    font-size: 12px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--accent-bg);
+    color: var(--accent);
+  }}
   .footer {{
     text-align: center;
     color: var(--muted);
@@ -232,31 +244,32 @@ namespace VeriHash
         <h1>{Globals.APP_NAME}</h1>
         <span class=""badge"">v{Globals.APP_VERSION}</span>
       </div>
-      <p class=""tagline"">Cryptographic file integrity monitoring &amp; real-time change alerts for Windows 11.</p>
+      <p class=""tagline"">Cryptographic file integrity monitoring, checksum verification &amp; real-time alerts for Windows 11.</p>
     </div>
   </div>
 
   <div class=""card"">
     <h2>Key Features</h2>
     <ul>
-      <li>Monitor selected directories on a customizable schedule using SHA-1, SHA-256, or SHA-512</li>
-      <li>Export hash snapshots in JSON, CSV, or Plaintext formats</li>
-      <li>Detect modified and deleted files with live activity console and persistent logs</li>
-      <li>Send automated JSON webhook alerts and run quietly in the Windows system tray</li>
+      <li><strong>Modern Cryptographic Hashing:</strong> Supports <strong>BLAKE3</strong> (recommended default), <strong>SHA3-512</strong>, <strong>SHA3-256</strong>, <strong>SHA-512</strong>, <strong>SHA-384</strong>, <strong>SHA-256</strong>, and <strong>SHA-1</strong> with persistent baselines across restarts.</li>
+      <li><strong>Granular Change Detection:</strong> Separately identifies <strong>added</strong>, <strong>modified</strong>, <strong>renamed</strong> (matched by identical hash), and <strong>deleted</strong> files with wildcard exclusions and configurable <strong>Subfolder Depth</strong> (all or custom levels).</li>
+      <li><strong>Flexible Monitoring Modes:</strong> Run <strong>Scheduled Scans</strong> or low-overhead <strong>Real-time Watch</strong>, trigger <strong>Scan Now</strong> (<code>F5</code>) anytime, and verify individual files via drag-and-drop in <strong>Verify File</strong>.</li>
+      <li><strong>Multi-Channel Alerts:</strong> Dispatch Windows 11 <strong>Desktop Notifications</strong>, <strong>HTTP JSON Webhooks</strong> (with PagerDuty, Teams, Slack, Discord &amp; Splunk presets and safe payload capping), and <strong>gRPC (HTTP/2 + Protobuf)</strong> with automatic large-alert batching and schema export.</li>
+      <li><strong>System Tray &amp; Snapshots:</strong> Live tray status badges (active monitoring &amp; unread alert indicators), Windows startup (<code>--minimized</code>), atomic <strong>JSON / CSV / Plaintext</strong> snapshots, and <strong>System / Light / Dark</strong> Fluent themes.</li>
     </ul>
   </div>
 
   <div class=""card"">
     <h2>Quick Start</h2>
     <ul>
-      <li>Open <strong>Settings</strong> to choose your monitored folder, hash output file, and log file</li>
-      <li>Configure optional webhook delivery in <strong>Notifications</strong></li>
+      <li>Open <strong>Settings</strong> (<code>Ctrl+,</code>) to choose your folder, subfolder depth, hash algorithm, and monitoring mode</li>
+      <li>Configure Desktop, Webhook, or gRPC delivery in <strong>Notifications</strong></li>
       <li>Click <strong>Start Monitoring</strong> to capture a baseline and track ongoing changes</li>
     </ul>
   </div>
 
   <div class=""footer"">
-    &copy; 2025 Andrew Woodhouse &nbsp;&bull;&nbsp; Licensed under the MIT License
+    &copy; 2026 Andrew Woodhouse &nbsp;&bull;&nbsp; Licensed under the MIT License
   </div>
 </body>
 </html>";

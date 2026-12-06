@@ -167,14 +167,58 @@ namespace VeriHash
         }
 
         /// <summary>
-        /// Computes hashes for a directory (with optional subdirectory recursion and exclusion patterns) in a single pass.
+        /// Returns the subfolder nesting depth of a relative file path (0 = root folder, 1 = immediate subfolder, etc.).
+        /// </summary>
+        public static int GetSubfolderDepth(string relativePath)
+        {
+            if (string.IsNullOrWhiteSpace(relativePath))
+                return 0;
+
+            string? dir = Path.GetDirectoryName(relativePath);
+            if (string.IsNullOrEmpty(dir) || dir == ".")
+                return 0;
+
+            return dir.Split(
+                new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
+                StringSplitOptions.RemoveEmptyEntries
+            ).Length;
+        }
+
+        /// <summary>
+        /// Returns true if a relative file path falls within the configured subfolder inclusion & depth limit.
+        /// maxSubfolderDepth == 0 means unlimited (all subfolders) when includeSubdirectories is true.
+        /// </summary>
+        public static bool IsWithinSubfolderDepth(string relativePath, bool includeSubdirectories, int maxSubfolderDepth)
+        {
+            int depth = GetSubfolderDepth(relativePath);
+            if (!includeSubdirectories)
+                return depth == 0;
+            if (maxSubfolderDepth <= 0)
+                return true;
+            return depth <= maxSubfolderDepth;
+        }
+
+        public static string FormatSubfolderScope(bool includeSubdirectories, int maxSubfolderDepth)
+        {
+            if (!includeSubdirectories)
+                return "Top-level only";
+            if (maxSubfolderDepth <= 0)
+                return "All subfolders";
+            return maxSubfolderDepth == 1
+                ? "Subfolders (1 level deep)"
+                : $"Subfolders (up to {maxSubfolderDepth} levels deep)";
+        }
+
+        /// <summary>
+        /// Computes hashes for a directory (with optional subdirectory recursion, max depth, and exclusion patterns) in a single pass.
         /// </summary>
         public static (Dictionary<string, string> Hashes, List<string> Errors, int ExcludedCount) ScanDirectory(
             string directory,
             string hashType,
             bool includeSubdirectories,
             string? excludePatternsRaw = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            int maxSubfolderDepth = 0)
         {
             var hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var errors = new List<string>();
@@ -185,6 +229,9 @@ namespace VeriHash
             var enumerationOptions = new EnumerationOptions
             {
                 RecurseSubdirectories = includeSubdirectories,
+                MaxRecursionDepth = !includeSubdirectories
+                    ? 0
+                    : (maxSubfolderDepth > 0 ? maxSubfolderDepth : int.MaxValue),
                 IgnoreInaccessible = true,
                 AttributesToSkip = FileAttributes.System | FileAttributes.ReparsePoint
             };
@@ -436,7 +483,7 @@ namespace VeriHash
             string outputFormat,
             DateTime timestamp)
         {
-            var (hashes, _, _) = ScanDirectory(directory, hashType, Globals.includeSubdirectories, Globals.excludePatterns);
+            var (hashes, _, _) = ScanDirectory(directory, hashType, Globals.includeSubdirectories, Globals.excludePatterns, default, Globals.subfolderDepth);
             WriteHashesWithTimestamp(hashes, directory, outputFilename, hashType, outputFormat, timestamp);
         }
 

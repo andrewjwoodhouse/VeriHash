@@ -32,7 +32,8 @@ namespace VeriHash
                 Globals.HASHTYPE,
                 Globals.includeSubdirectories,
                 Globals.excludePatterns,
-                cancellationToken
+                cancellationToken,
+                Globals.subfolderDepth
             );
 
             var diff = GenerateHash.DiffHashes(previousHashes, currentHashes, directory);

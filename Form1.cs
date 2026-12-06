@@ -39,6 +39,9 @@ namespace VeriHash
         [DllImport("user32.dll")]
         private static extern bool EnableMenuItem(IntPtr hMenu, uint uIDEnableItem, uint uEnable);
 
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool DestroyIcon(IntPtr hIcon);
+
         private const uint SC_CLOSE = 0xF060;
         private const uint MF_BYCOMMAND = 0x00000000;
         private const uint MF_ENABLED = 0x00000000;
@@ -46,6 +49,12 @@ namespace VeriHash
 
         private NotifyIcon? trayIcon;
         private ContextMenuStrip? trayMenu;
+        private ToolStripMenuItem? _trayStatusMenuItem;
+        private ToolStripMenuItem? _trayToggleMonitorItem;
+        private Icon? _trayIconIdle;
+        private Icon? _trayIconMonitoring;
+        private Icon? _trayIconAlert;
+        private bool _hasUnreadTrayAlert = false;
         private readonly ToolTip _toolTip = new();
 
         // Header controls
@@ -1002,28 +1011,9 @@ namespace VeriHash
             Muted
         }
 
-        private void AppendMonitoredFileList(string directory, IReadOnlyList<string> relativeFiles)
+        private void AppendMonitoredFolderSummary(string directory, int fileCount)
         {
-            const int maxDisplayFiles = 50;
-            AppendConsoleLine($"Monitored folder: {directory} ({relativeFiles.Count} file(s))", ConsoleLevel.Info);
-
-            if (relativeFiles.Count == 0)
-            {
-                AppendConsoleLine("  (No files currently in monitored folder)", ConsoleLevel.Muted);
-                return;
-            }
-
-            int shown = Math.Min(relativeFiles.Count, maxDisplayFiles);
-            for (int i = 0; i < shown; i++)
-            {
-                AppendConsoleLine($"  • {relativeFiles[i]}", ConsoleLevel.Muted);
-            }
-
-            int remaining = relativeFiles.Count - shown;
-            if (remaining > 0)
-            {
-                AppendConsoleLine($"  …and {remaining} more file(s)", ConsoleLevel.Muted);
-            }
+            AppendConsoleLine($"Monitored folder: {directory} ({fileCount:N0} file(s))", ConsoleLevel.Info);
         }
 
         private void AppendConsoleLine(string message, ConsoleLevel level = ConsoleLevel.Info)
@@ -1087,7 +1077,7 @@ namespace VeriHash
                 ? "Real-time Watch"
                 : $"Scheduled ({FormatFrequency(Globals.HashFrequency)})";
             _lblOutputFormatValue.Text = string.IsNullOrWhiteSpace(Globals.hashOutputFormat) ? "JSON" : Globals.hashOutputFormat;
-            _lblSubfoldersValue.Text = Globals.includeSubdirectories ? "Including subfolders" : "Top-level only";
+            _lblSubfoldersValue.Text = GenerateHash.FormatSubfolderScope(Globals.includeSubdirectories, Globals.subfolderDepth);
 
             bool desktopReady = Globals.useNotifications && Globals.useDesktopNotifications;
             bool webhookReady = Globals.useNotifications && Globals.useWebhooks && !string.IsNullOrWhiteSpace(Globals.webhookURL);
@@ -1148,6 +1138,7 @@ namespace VeriHash
                 : "Standard window mode";
             _lblFooterHint.Text = $"VeriHash v{Globals.APP_VERSION}  •  {trayMode}";
 
+            UpdateTrayStatus();
             UpdateTrayIconVisibility();
             SetCloseButtonEnabled(!_isMonitoring || Globals.closeToTray);
         }
@@ -1156,14 +1147,16 @@ namespace VeriHash
         {
             string? oldDir = Globals.directoryToCheck;
             bool oldSubdirs = Globals.includeSubdirectories;
+            int oldDepth = Globals.subfolderDepth;
             string oldHash = Globals.HASHTYPE;
 
             using var settingsForm = new Settings();
             if (settingsForm.ShowDialog(this) == DialogResult.OK)
             {
-                // Reset baseline if the monitored target or algorithm changed
+                // Reset baseline if the monitored target, subfolder scope, or algorithm changed
                 if (!string.Equals(oldDir, Globals.directoryToCheck, StringComparison.OrdinalIgnoreCase) ||
                     oldSubdirs != Globals.includeSubdirectories ||
+                    oldDepth != Globals.subfolderDepth ||
                     !string.Equals(oldHash, Globals.HASHTYPE, StringComparison.OrdinalIgnoreCase))
                 {
                     previousHashes.Clear();
@@ -1219,7 +1212,7 @@ namespace VeriHash
                 sb.AppendLine($"VeriHash Activity Report — Generated {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
                 sb.AppendLine($"Monitored Folder: {Globals.directoryToCheck}");
                 sb.AppendLine($"Hash Algorithm:   {Globals.HASHTYPE}");
-                sb.AppendLine($"Scan Scope:       {(Globals.includeSubdirectories ? "Including subfolders" : "Top-level only")}");
+                sb.AppendLine($"Scan Scope:       {GenerateHash.FormatSubfolderScope(Globals.includeSubdirectories, Globals.subfolderDepth)}");
                 sb.AppendLine($"Exclude Patterns: {Globals.excludePatterns}");
                 sb.AppendLine(new string('-', 72));
                 sb.AppendLine(txtAlert.Text);
@@ -1288,6 +1281,8 @@ namespace VeriHash
             if (string.IsNullOrWhiteSpace(Globals.directoryToCheck)) return;
             var patterns = GenerateHash.ParseExcludePatterns(Globals.excludePatterns);
             string rel = Path.GetRelativePath(Globals.directoryToCheck, fullPath);
+            if (!GenerateHash.IsWithinSubfolderDepth(rel, Globals.includeSubdirectories, Globals.subfolderDepth))
+                return;
             if (GenerateHash.IsExcluded(rel, patterns))
                 return;
 
@@ -1485,9 +1480,9 @@ namespace VeriHash
 
             SetCloseButtonEnabled(Globals.closeToTray);
 
-            if (trayIcon != null)
-                trayIcon.Text = "VeriHash - Monitoring";
-            UpdateTrayScanMenuItem();
+            _hasUnreadTrayAlert = false;
+            UpdateTrayStatus();
+            UpdateTrayIconVisibility();
 
             _ = ScanAndWriteAsync(_scanCts.Token, ScanTrigger.Initial);
         }
@@ -1514,9 +1509,10 @@ namespace VeriHash
 
                 string? directory = Globals.directoryToCheck;
                 string? outputFile = Globals.hashOutputFilename;
-                string hashType = string.IsNullOrWhiteSpace(Globals.HASHTYPE) ? "SHA512" : Globals.HASHTYPE;
+                string hashType = string.IsNullOrWhiteSpace(Globals.HASHTYPE) ? "BLAKE3" : Globals.HASHTYPE;
                 string outputFormat = string.IsNullOrWhiteSpace(Globals.hashOutputFormat) ? "JSON" : Globals.hashOutputFormat;
                 bool includeSubdirs = Globals.includeSubdirectories;
+                int subfolderDepth = Globals.subfolderDepth;
 
                 if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
                 {
@@ -1529,7 +1525,7 @@ namespace VeriHash
                 // Single-pass hash calculation + atomic file export
                 var (currentHashes, scanErrors, excludedCount) = await Task.Run(() =>
                 {
-                    var result = GenerateHash.ScanDirectory(directory, hashType, includeSubdirs, Globals.excludePatterns, ct);
+                    var result = GenerateHash.ScanDirectory(directory, hashType, includeSubdirs, Globals.excludePatterns, ct, subfolderDepth);
                     ct.ThrowIfCancellationRequested();
 
                     if (!string.IsNullOrWhiteSpace(outputFile))
@@ -1589,15 +1585,8 @@ namespace VeriHash
                 if (isFirstScan)
                     isFirstScan = false;
 
-                bool showInitialFileList = captureBaseline || !_hasLoggedMonitoredFiles;
+                bool showMonitoredSummary = captureBaseline || !_hasLoggedMonitoredFiles;
                 _hasLoggedMonitoredFiles = true;
-
-                List<string>? initialRelativeFiles = showInitialFileList
-                    ? currentHashes.Keys
-                        .Select(k => Path.GetRelativePath(directory, k))
-                        .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
-                        .ToList()
-                    : null;
 
                 if (captureBaseline || totalChanges > 0 || trigger == ScanTrigger.Manual)
                 {
@@ -1641,16 +1630,16 @@ namespace VeriHash
                 {
                     if (IsDisposed) return;
 
-                    const int maxConsoleWarnings = 25;
+                    const int maxConsoleWarnings = 10;
                     int shownWarnings = Math.Min(scanErrors.Count, maxConsoleWarnings);
                     for (int i = 0; i < shownWarnings; i++)
                         AppendConsoleLine($"Warning: {scanErrors[i]}", ConsoleLevel.Error);
                     if (scanErrors.Count > maxConsoleWarnings)
-                        AppendConsoleLine($"…and {scanErrors.Count - maxConsoleWarnings:N0} more warning(s) (open log file for full list).", ConsoleLevel.Muted);
+                        AppendConsoleLine($"…and {scanErrors.Count - maxConsoleWarnings:N0} more warning(s).", ConsoleLevel.Muted);
 
-                    if (initialRelativeFiles != null)
+                    if (showMonitoredSummary)
                     {
-                        AppendMonitoredFileList(directory, initialRelativeFiles);
+                        AppendMonitoredFolderSummary(directory, fileCount);
                     }
 
                     if (captureBaseline)
@@ -1664,36 +1653,44 @@ namespace VeriHash
                     }
                     else if (totalChanges > 0)
                     {
-                        const int maxConsoleEntriesPerCategory = 50;
-                        static string FormatConsoleCategory(string label, IReadOnlyList<string> items)
+                        const int maxLoggedEntriesPerCategory = 20;
+                        static string FormatBoundedCategory(string label, IReadOnlyList<string> items)
                         {
-                            if (items.Count <= maxConsoleEntriesPerCategory)
+                            if (items.Count <= maxLoggedEntriesPerCategory)
                                 return $"{label} ({items.Count}): {string.Join(", ", items)}";
-                            int extra = items.Count - maxConsoleEntriesPerCategory;
-                            return $"{label} ({items.Count:N0}): {string.Join(", ", items.Take(maxConsoleEntriesPerCategory))} …and {extra:N0} more (open log file for full list)";
+                            int extra = items.Count - maxLoggedEntriesPerCategory;
+                            return $"{label} ({items.Count:N0}): {string.Join(", ", items.Take(maxLoggedEntriesPerCategory))} (+{extra:N0} more)";
                         }
 
                         var summaryLines = new StringBuilder();
                         if (addedFiles.Count > 0)
                         {
-                            AppendConsoleLine(FormatConsoleCategory("Added", addedFiles), ConsoleLevel.Warning);
-                            summaryLines.AppendLine($"Added ({addedFiles.Count}): {string.Join(", ", addedFiles)}");
+                            string line = FormatBoundedCategory("Added", addedFiles);
+                            AppendConsoleLine(line, ConsoleLevel.Warning);
+                            summaryLines.AppendLine(line);
                         }
                         if (modifiedFiles.Count > 0)
                         {
-                            AppendConsoleLine(FormatConsoleCategory("Modified", modifiedFiles), ConsoleLevel.Warning);
-                            summaryLines.AppendLine($"Modified ({modifiedFiles.Count}): {string.Join(", ", modifiedFiles)}");
+                            string line = FormatBoundedCategory("Modified", modifiedFiles);
+                            AppendConsoleLine(line, ConsoleLevel.Warning);
+                            summaryLines.AppendLine(line);
                         }
                         if (renamedFiles.Count > 0)
                         {
-                            var renamedStrings = renamedFiles.Select(r => $"{r.From} -> {r.To}").ToList();
-                            AppendConsoleLine(FormatConsoleCategory("Renamed", renamedStrings), ConsoleLevel.Warning);
-                            summaryLines.AppendLine($"Renamed ({renamedFiles.Count}): {string.Join(", ", renamedStrings)}");
+                            var renamedStrings = renamedFiles.Take(maxLoggedEntriesPerCategory + 1)
+                                .Select(r => $"{r.From} -> {r.To}")
+                                .ToList();
+                            string line = renamedFiles.Count <= maxLoggedEntriesPerCategory
+                                ? $"Renamed ({renamedFiles.Count}): {string.Join(", ", renamedStrings)}"
+                                : $"Renamed ({renamedFiles.Count:N0}): {string.Join(", ", renamedStrings.Take(maxLoggedEntriesPerCategory))} (+{renamedFiles.Count - maxLoggedEntriesPerCategory:N0} more)";
+                            AppendConsoleLine(line, ConsoleLevel.Warning);
+                            summaryLines.AppendLine(line);
                         }
                         if (deletedFiles.Count > 0)
                         {
-                            AppendConsoleLine(FormatConsoleCategory("Deleted", deletedFiles), ConsoleLevel.Error);
-                            summaryLines.AppendLine($"Deleted ({deletedFiles.Count}): {string.Join(", ", deletedFiles)}");
+                            string line = FormatBoundedCategory("Deleted", deletedFiles);
+                            AppendConsoleLine(line, ConsoleLevel.Error);
+                            summaryLines.AppendLine(line);
                         }
 
                         if (webhookResult.HasValue)
@@ -1718,6 +1715,11 @@ namespace VeriHash
 
                         // Show a clear desktop notification when enabled and the app is minimized or hidden in the system tray
                         bool isMinimizedOrInTray = !Visible || WindowState == FormWindowState.Minimized;
+                        if (isMinimizedOrInTray)
+                        {
+                            _hasUnreadTrayAlert = true;
+                            UpdateTrayStatus();
+                        }
                         if (isMinimizedOrInTray && Globals.useNotifications && Globals.useDesktopNotifications)
                         {
                             try
@@ -1906,9 +1908,9 @@ namespace VeriHash
             AppendConsoleLine("Monitoring stopped by user.", ConsoleLevel.Muted);
             LogError("Scan Stopped");
 
-            if (trayIcon != null)
-                trayIcon.Text = "VeriHash - Idle";
-            UpdateTrayScanMenuItem();
+            _hasUnreadTrayAlert = false;
+            UpdateTrayStatus();
+            UpdateTrayIconVisibility();
         }
 
         public static void LogError(string message)
@@ -1947,8 +1949,55 @@ namespace VeriHash
             Application.Exit();
         }
 
+        private Icon CreateBadgedTrayIcon(Color? dotColor)
+        {
+            const int size = 32;
+            using var bmp = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+
+                if (Properties.Resources.verihash != null)
+                {
+                    g.DrawImage(Properties.Resources.verihash, new Rectangle(0, 0, size, size));
+                }
+                else if (Icon != null)
+                {
+                    g.DrawIcon(Icon, new Rectangle(0, 0, size, size));
+                }
+
+                if (dotColor.HasValue)
+                {
+                    // High-contrast status badge in bottom-right corner visible on both dark & light taskbars
+                    var outerRect = new RectangleF(16.5f, 16.5f, 15f, 15f);
+                    var innerRect = new RectangleF(19f, 19f, 10f, 10f);
+                    using var ringBrush = new SolidBrush(Color.FromArgb(245, 22, 22, 22));
+                    using var dotBrush = new SolidBrush(dotColor.Value);
+                    g.FillEllipse(ringBrush, outerRect);
+                    g.FillEllipse(dotBrush, innerRect);
+                }
+            }
+
+            IntPtr hIcon = bmp.GetHicon();
+            try
+            {
+                using var tempIcon = Icon.FromHandle(hIcon);
+                return (Icon)tempIcon.Clone();
+            }
+            finally
+            {
+                DestroyIcon(hIcon);
+            }
+        }
+
         private void InitializeTrayIcon()
         {
+            _trayIconIdle = CreateBadgedTrayIcon(null);
+            _trayIconMonitoring = CreateBadgedTrayIcon(Color.FromArgb(22, 198, 12)); // Bright emerald green active dot
+            _trayIconAlert = CreateBadgedTrayIcon(Color.FromArgb(232, 17, 35));      // Bright crimson alert dot
+
             trayMenu = new ContextMenuStrip
             {
                 Renderer = new FluentToolStripRenderer(),
@@ -1956,10 +2005,24 @@ namespace VeriHash
                 ShowImageMargin = false
             };
 
-            trayMenu.Items.Add("Show VeriHash", null, (_, _) => RestoreFromTray());
+            _trayStatusMenuItem = new ToolStripMenuItem("○ Status: Idle")
+            {
+                Enabled = false,
+                Font = Windows11Theme.BodyStrong
+            };
+            trayMenu.Items.Add(_trayStatusMenuItem);
             trayMenu.Items.Add(new ToolStripSeparator());
 
-            UpdateTrayScanMenuItem();
+            trayMenu.Items.Add("Show VeriHash", null, (_, _) => RestoreFromTray());
+
+            _trayToggleMonitorItem = new ToolStripMenuItem("Start Monitoring", null, (_, _) =>
+            {
+                if (_isMonitoring)
+                    bStop_Click_1(this, EventArgs.Empty);
+                else
+                    bStart_Click(this, EventArgs.Empty);
+            });
+            trayMenu.Items.Add(_trayToggleMonitorItem);
 
             trayMenu.Items.Add("Scan Now", null, (_, _) => _ = TriggerManualScanAsync());
             trayMenu.Items.Add("Open Log...", null, (_, _) => OpenLogFile());
@@ -1980,21 +2043,71 @@ namespace VeriHash
 
             trayIcon = new NotifyIcon
             {
-                Icon = Icon,
+                Icon = _trayIconIdle ?? Icon,
                 Visible = false,
-                Text = "VeriHash - Idle",
+                Text = "VeriHash — Idle",
                 ContextMenuStrip = trayMenu
             };
 
             trayIcon.DoubleClick += (_, _) => RestoreFromTray();
             trayIcon.BalloonTipClicked += (_, _) => RestoreFromTray();
+            UpdateTrayStatus();
+        }
+
+        private void UpdateTrayStatus()
+        {
+            if (trayIcon != null)
+            {
+                if (_hasUnreadTrayAlert)
+                    trayIcon.Icon = _trayIconAlert ?? Icon;
+                else if (_isMonitoring)
+                    trayIcon.Icon = _trayIconMonitoring ?? Icon;
+                else
+                    trayIcon.Icon = _trayIconIdle ?? Icon;
+
+                string modeShort = Globals.enableRealtimeWatch
+                    ? "Real-time Watch"
+                    : FormatFrequency(Globals.HashFrequency);
+
+                string tooltip = _hasUnreadTrayAlert
+                    ? $"VeriHash — Alert! Changes detected ({modeShort})"
+                    : _isMonitoring
+                        ? $"VeriHash — Monitoring ({modeShort})"
+                        : "VeriHash — Idle";
+
+                // NotifyIcon.Text enforces a hard 63-character maximum
+                trayIcon.Text = tooltip.Length > 63 ? tooltip[..60] + "..." : tooltip;
+            }
+
+            if (_trayStatusMenuItem != null)
+            {
+                if (_hasUnreadTrayAlert)
+                {
+                    _trayStatusMenuItem.Text = "● Alert — File changes detected";
+                }
+                else if (_isMonitoring)
+                {
+                    _trayStatusMenuItem.Text = Globals.enableRealtimeWatch
+                        ? "● Monitoring (Real-time Watch)"
+                        : $"● Monitoring (Scheduled · {FormatFrequency(Globals.HashFrequency)})";
+                }
+                else
+                {
+                    _trayStatusMenuItem.Text = "○ Status: Idle";
+                }
+            }
+
+            if (_trayToggleMonitorItem != null)
+            {
+                _trayToggleMonitorItem.Text = _isMonitoring ? "Stop Monitoring" : "Start Monitoring";
+            }
         }
 
         private void UpdateTrayIconVisibility()
         {
             if (trayIcon == null) return;
             bool trayModeEnabled = Globals.minimizeToTray || Globals.closeToTray;
-            trayIcon.Visible = trayModeEnabled || !Visible;
+            trayIcon.Visible = trayModeEnabled || _isMonitoring || !Visible;
         }
 
         private void HideToTray()
@@ -2010,34 +2123,21 @@ namespace VeriHash
             WindowState = FormWindowState.Normal;
             BringToFront();
             Activate();
+            if (_hasUnreadTrayAlert)
+            {
+                _hasUnreadTrayAlert = false;
+                UpdateTrayStatus();
+            }
             UpdateTrayIconVisibility();
         }
 
-        private void UpdateTrayScanMenuItem()
+        protected override void OnActivated(EventArgs e)
         {
-            if (trayMenu == null) return;
-
-            if (trayMenu.Items.Count > 2 && trayMenu.Items[2] is ToolStripMenuItem item &&
-                (item.Text == "Start Monitoring" || item.Text == "Stop Monitoring"))
+            base.OnActivated(e);
+            if (_hasUnreadTrayAlert)
             {
-                trayMenu.Items.RemoveAt(2);
-            }
-
-            if (_isMonitoring)
-            {
-                trayMenu.Items.Insert(2, new ToolStripMenuItem("Stop Monitoring", null, (_, _) =>
-                {
-                    bStop_Click_1(this, EventArgs.Empty);
-                    UpdateTrayScanMenuItem();
-                }));
-            }
-            else
-            {
-                trayMenu.Items.Insert(2, new ToolStripMenuItem("Start Monitoring", null, (_, _) =>
-                {
-                    bStart_Click(this, EventArgs.Empty);
-                    UpdateTrayScanMenuItem();
-                }));
+                _hasUnreadTrayAlert = false;
+                UpdateTrayStatus();
             }
         }
 
@@ -2065,6 +2165,12 @@ namespace VeriHash
                     trayIcon.Dispose();
                     trayIcon = null;
                 }
+                _trayIconIdle?.Dispose();
+                _trayIconMonitoring?.Dispose();
+                _trayIconAlert?.Dispose();
+                _trayIconIdle = null;
+                _trayIconMonitoring = null;
+                _trayIconAlert = null;
                 base.OnFormClosing(e);
             }
         }

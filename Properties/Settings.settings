@@ -44,6 +44,9 @@
     <Setting Name="includeSubdirectories" Type="System.Boolean" Scope="User">
       <Value Profile="(Default)">False</Value>
     </Setting>
+    <Setting Name="subfolderDepth" Type="System.Int32" Scope="User">
+      <Value Profile="(Default)">0</Value>
+    </Setting>
     <Setting Name="themeMode" Type="System.String" Scope="User">
       <Value Profile="(Default)">System</Value>
     </Setting>

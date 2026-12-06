@@ -18,6 +18,8 @@ namespace VeriHash
         private FluentTextBox _txtHashOutputFile = null!;
         private FluentTextBox _txtLogfile = null!;
         private FluentTextBox _txtExcludePatterns = null!;
+        private FluentSegmentedControl _segSubfolderDepthMode = null!;
+        private FluentTextBox _txtSubfolderDepth = null!;
 
         private sealed record HashAlgorithmOption(string Value, string Display)
         {
@@ -46,6 +48,11 @@ namespace VeriHash
         private FluentToggleSwitch _swAutoStart = null!;
         private FluentToggleSwitch _swTrayMin = null!;
         private FluentToggleSwitch _swCloseToTray = null!;
+
+        private FluentBadge _badgeServiceStatus = null!;
+        private FluentButton _btnInstallSyncService = null!;
+        private FluentButton _btnStartStopService = null!;
+        private FluentButton _btnUninstallService = null!;
 
         private FluentButton _bOK = null!;
         private FluentButton _bCancel = null!;
@@ -138,12 +145,13 @@ namespace VeriHash
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 ColumnCount = 1,
-                RowCount = 3,
+                RowCount = 4,
                 Margin = Padding.Empty,
                 Padding = Padding.Empty,
                 BackColor = Color.Transparent
             };
             bodyStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            bodyStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             bodyStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             bodyStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             bodyStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -199,7 +207,76 @@ namespace VeriHash
             subdirRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             _swIncludeSubdirs = new FluentToggleSwitch { Anchor = AnchorStyles.Right, Margin = new Padding(DpiScale(12), 0, 0, 0) };
+            _swIncludeSubdirs.CheckedChanged += (_, _) => UpdateSubfolderDepthState();
             AddToggleRow(subdirRow, 0, "Include Subfolders", "Recursively hash and monitor files inside nested subdirectories", _swIncludeSubdirs);
+
+            int depthInputH = Math.Max(DpiScale(34), TextRenderer.MeasureText("Ag", Windows11Theme.BodyStrong).Height + DpiScale(14));
+            var depthRow = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 4,
+                RowCount = 1,
+                Margin = new Padding(0, DpiScale(6), 0, 0),
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            depthRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            depthRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            depthRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            depthRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            depthRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            var lblSubfolderDepth = CreateLabel("Subfolder Depth", Windows11Theme.Caption, false);
+            lblSubfolderDepth.Anchor = AnchorStyles.Left;
+            lblSubfolderDepth.Margin = new Padding(0, DpiScale(6), DpiScale(14), DpiScale(6));
+
+            _segSubfolderDepthMode = new FluentSegmentedControl
+            {
+                Dock = DockStyle.Fill,
+                Height = depthInputH,
+                Margin = new Padding(0, DpiScale(2), DpiScale(10), DpiScale(2))
+            };
+            _segSubfolderDepthMode.SetOptions(new[]
+            {
+                new SegmentedOption("All", "All Subfolders"),
+                new SegmentedOption("Custom", "Custom Depth")
+            });
+            _segSubfolderDepthMode.SelectedIndexChanged += (_, _) =>
+            {
+                if (string.Equals(_segSubfolderDepthMode.SelectedValue, "Custom", StringComparison.OrdinalIgnoreCase) &&
+                    string.IsNullOrWhiteSpace(_txtSubfolderDepth.Text))
+                {
+                    _txtSubfolderDepth.Text = "2";
+                }
+                UpdateSubfolderDepthState();
+            };
+
+            _txtSubfolderDepth = new FluentTextBox
+            {
+                UseMonospace = true,
+                Width = DpiScale(76),
+                Height = depthInputH,
+                PlaceholderText = "e.g. 2",
+                Anchor = AnchorStyles.Left,
+                Margin = new Padding(0, DpiScale(2), DpiScale(6), DpiScale(2))
+            };
+            _txtSubfolderDepth.InnerTextBox.MaxLength = 3;
+            _txtSubfolderDepth.InnerTextBox.KeyPress += (_, ke) =>
+            {
+                if (!char.IsControl(ke.KeyChar) && !char.IsDigit(ke.KeyChar))
+                    ke.Handled = true;
+            };
+
+            var lblDepthUnits = CreateLabel("level(s)", Windows11Theme.Caption, false);
+            lblDepthUnits.Anchor = AnchorStyles.Left;
+            lblDepthUnits.Margin = new Padding(0, DpiScale(6), 0, DpiScale(6));
+
+            depthRow.Controls.Add(lblSubfolderDepth, 0, 0);
+            depthRow.Controls.Add(_segSubfolderDepthMode, 1, 0);
+            depthRow.Controls.Add(_txtSubfolderDepth, 2, 0);
+            depthRow.Controls.Add(lblDepthUnits, 3, 0);
 
             var excludePanel = new TableLayoutPanel
             {
@@ -232,11 +309,13 @@ namespace VeriHash
             excludePanel.Controls.Add(lblExclude, 0, 0);
             excludePanel.Controls.Add(_txtExcludePatterns, 0, 1);
 
-            pathsBody.RowCount = 4;
+            pathsBody.RowCount = 5;
+            pathsBody.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             pathsBody.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             pathsBody.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             pathsBody.Controls.Add(subdirRow, 0, 2);
-            pathsBody.Controls.Add(excludePanel, 0, 3);
+            pathsBody.Controls.Add(depthRow, 0, 3);
+            pathsBody.Controls.Add(excludePanel, 0, 4);
 
             // Card 2: Hashing & Schedule
             var hashCard = CreateSectionCard("Hashing & Schedule", out var hashBody);
@@ -368,7 +447,7 @@ namespace VeriHash
 
             // Card 3: Appearance, Startup & System Tray
             var trayCard = CreateSectionCard("Appearance, Startup & System Tray", out var trayBody);
-            trayCard.Margin = Padding.Empty;
+            trayCard.Margin = new Padding(0, 0, 0, DpiScale(12));
 
             var themeTable = new TableLayoutPanel
             {
@@ -435,9 +514,123 @@ namespace VeriHash
             trayBody.Controls.Add(themeTable, 0, 1);
             trayBody.Controls.Add(trayTable, 0, 2);
 
+            // Card 4: Windows Service (Server Mode)
+            var serviceCard = new FluentCard
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Margin = Padding.Empty,
+                Padding = new Padding(DpiScale(18), DpiScale(14), DpiScale(18), DpiScale(16))
+            };
+
+            var serviceLayout = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 1,
+                RowCount = 3,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            serviceLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            serviceLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            serviceLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            serviceLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            var serviceHeader = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = new Padding(0, 0, 0, DpiScale(6)),
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            serviceHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            serviceHeader.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            serviceHeader.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            var lblServiceTitle = CreateLabel("Windows Service (Server Mode)", Windows11Theme.BodyStrong, true);
+            lblServiceTitle.Anchor = AnchorStyles.Left;
+
+            _badgeServiceStatus = new FluentBadge
+            {
+                Text = "Not Installed",
+                Tone = FluentBadgeTone.Neutral,
+                ShowDot = true,
+                Anchor = AnchorStyles.Right,
+                Margin = Padding.Empty
+            };
+
+            serviceHeader.Controls.Add(lblServiceTitle, 0, 0);
+            serviceHeader.Controls.Add(_badgeServiceStatus, 1, 0);
+
+            var lblServiceDesc = CreateLabel(
+                $"Run VeriHash headlessly in the background on Windows Server (no user sign-in required). Syncs your current Settings and Webhook/gRPC alerts to {ServiceConfig.DefaultConfigPath}. Desktop popups are disabled in service mode.",
+                Windows11Theme.Caption,
+                false
+            );
+            lblServiceDesc.MaximumSize = new Size(maxInfoWidth, 0);
+            lblServiceDesc.Margin = new Padding(0, 0, 0, DpiScale(10));
+
+            var serviceButtons = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                WrapContents = true,
+                FlowDirection = FlowDirection.LeftToRight,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+
+            int svcBtnH = DpiScale(32);
+            _btnInstallSyncService = new FluentButton
+            {
+                Text = "Install & Start Service",
+                Variant = FluentButtonVariant.Primary,
+                Margin = new Padding(0, 0, DpiScale(8), 0)
+            };
+            _btnInstallSyncService.FitToText(minHeight: svcBtnH);
+            _btnInstallSyncService.Click += async (_, _) => await InstallOrSyncServiceAsync();
+
+            _btnStartStopService = new FluentButton
+            {
+                Text = "Start Service",
+                Variant = FluentButtonVariant.Secondary,
+                Margin = new Padding(0, 0, DpiScale(8), 0)
+            };
+            _btnStartStopService.FitToText(minHeight: svcBtnH);
+            _btnStartStopService.Click += async (_, _) => await ToggleStartStopServiceAsync();
+
+            _btnUninstallService = new FluentButton
+            {
+                Text = "Uninstall",
+                Variant = FluentButtonVariant.Secondary,
+                Margin = Padding.Empty
+            };
+            _btnUninstallService.FitToText(minHeight: svcBtnH);
+            _btnUninstallService.Click += async (_, _) => await UninstallServiceAsync();
+
+            serviceButtons.Controls.Add(_btnInstallSyncService);
+            serviceButtons.Controls.Add(_btnStartStopService);
+            serviceButtons.Controls.Add(_btnUninstallService);
+
+            serviceLayout.Controls.Add(serviceHeader, 0, 0);
+            serviceLayout.Controls.Add(lblServiceDesc, 0, 1);
+            serviceLayout.Controls.Add(serviceButtons, 0, 2);
+            serviceCard.Controls.Add(serviceLayout);
+
             bodyStack.Controls.Add(pathsCard, 0, 0);
             bodyStack.Controls.Add(hashCard, 0, 1);
             bodyStack.Controls.Add(trayCard, 0, 2);
+            bodyStack.Controls.Add(serviceCard, 0, 3);
             bodyScroll.Controls.Add(bodyStack);
 
             // Sticky Bottom Action Bar
@@ -652,6 +845,16 @@ namespace VeriHash
 
             _segThemeMode.SelectedValue = Windows11Theme.Mode.ToString();
             _swIncludeSubdirs.Checked = Globals.includeSubdirectories;
+            if (Globals.subfolderDepth > 0)
+            {
+                _segSubfolderDepthMode.SelectedValue = "Custom";
+                _txtSubfolderDepth.Text = Globals.subfolderDepth.ToString();
+            }
+            else
+            {
+                _segSubfolderDepthMode.SelectedValue = "All";
+                _txtSubfolderDepth.Text = string.Empty;
+            }
             _txtExcludePatterns.Text = Globals.excludePatterns;
             _segMonitoringMode.SelectedValue = Globals.enableRealtimeWatch ? "Realtime" : "Scheduled";
             _swRunAtStartup.Checked = Globals.IsRunAtWindowsStartupEnabled();
@@ -659,7 +862,251 @@ namespace VeriHash
             _swTrayMin.Checked = Globals.minimizeToTray;
             _swCloseToTray.Checked = Globals.closeToTray;
 
+            UpdateSubfolderDepthState();
             UpdateScheduleState();
+            RefreshServiceStatusUI();
+        }
+
+        private void RefreshServiceStatusUI()
+        {
+            var state = WindowsServiceHost.QueryState();
+            int svcBtnH = DpiScale(32);
+
+            switch (state)
+            {
+                case WindowsServiceState.Running:
+                    _badgeServiceStatus.Text = "Running";
+                    _badgeServiceStatus.Tone = FluentBadgeTone.Success;
+                    _btnInstallSyncService.Text = "Sync Config & Restart";
+                    _btnInstallSyncService.Variant = FluentButtonVariant.Secondary;
+                    _btnStartStopService.Text = "Stop Service";
+                    _btnStartStopService.Enabled = true;
+                    _btnUninstallService.Enabled = true;
+                    break;
+
+                case WindowsServiceState.Stopped:
+                    _badgeServiceStatus.Text = "Stopped";
+                    _badgeServiceStatus.Tone = FluentBadgeTone.Warning;
+                    _btnInstallSyncService.Text = "Sync Config & Start";
+                    _btnInstallSyncService.Variant = FluentButtonVariant.Primary;
+                    _btnStartStopService.Text = "Start Service";
+                    _btnStartStopService.Enabled = true;
+                    _btnUninstallService.Enabled = true;
+                    break;
+
+                case WindowsServiceState.StartPending:
+                case WindowsServiceState.StopPending:
+                    _badgeServiceStatus.Text = state == WindowsServiceState.StartPending ? "Starting..." : "Stopping...";
+                    _badgeServiceStatus.Tone = FluentBadgeTone.Accent;
+                    _btnStartStopService.Enabled = false;
+                    _btnUninstallService.Enabled = false;
+                    break;
+
+                default:
+                    _badgeServiceStatus.Text = "Not Installed";
+                    _badgeServiceStatus.Tone = FluentBadgeTone.Neutral;
+                    _btnInstallSyncService.Text = "Install & Start Service";
+                    _btnInstallSyncService.Variant = FluentButtonVariant.Primary;
+                    _btnStartStopService.Text = "Start Service";
+                    _btnStartStopService.Enabled = false;
+                    _btnUninstallService.Enabled = false;
+                    break;
+            }
+
+            _btnInstallSyncService.FitToText(minHeight: svcBtnH);
+            _btnStartStopService.FitToText(minHeight: svcBtnH);
+            _btnUninstallService.FitToText(minHeight: svcBtnH);
+        }
+
+        private void SetServiceButtonsBusy(bool busy, string? statusText = null)
+        {
+            _btnInstallSyncService.Enabled = !busy;
+            _btnStartStopService.Enabled = !busy;
+            _btnUninstallService.Enabled = !busy;
+            if (busy && !string.IsNullOrEmpty(statusText))
+            {
+                _badgeServiceStatus.Text = statusText;
+                _badgeServiceStatus.Tone = FluentBadgeTone.Accent;
+            }
+        }
+
+        private async System.Threading.Tasks.Task InstallOrSyncServiceAsync()
+        {
+            if (string.IsNullOrWhiteSpace(_directoryToCheck) ||
+                string.IsNullOrWhiteSpace(_hashOutputFilename) ||
+                string.IsNullOrWhiteSpace(_logFilename))
+            {
+                MessageBox.Show(
+                    this,
+                    "Please configure Scan Directory, Hash Output File, and Log File above before installing or syncing the Windows Service.",
+                    "Incomplete Configuration",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning
+                );
+                return;
+            }
+
+            int depth = 0;
+            if (_swIncludeSubdirs.Checked && string.Equals(_segSubfolderDepthMode.SelectedValue, "Custom", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!int.TryParse(_txtSubfolderDepth.Text.Trim(), out depth) || depth < 1 || depth > 999)
+                {
+                    MessageBox.Show(
+                        this,
+                        "Please enter a valid subfolder depth between 1 and 999 before installing the Windows Service.",
+                        "Invalid Subfolder Depth",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning
+                    );
+                    return;
+                }
+            }
+
+            // Build service configuration snapshot combining current form values + persisted notification settings
+            var cfg = ServiceConfig.FromGlobals();
+            cfg.DirectoryToCheck = _directoryToCheck;
+            cfg.HashOutputFilename = _hashOutputFilename;
+            cfg.HashOutputFormat = _segOutputFormat.SelectedValue ?? "JSON";
+            cfg.LogFilename = _logFilename;
+            cfg.HashType = (_cmbHashType.SelectedItem as HashAlgorithmOption)?.Value ?? "BLAKE3";
+            cfg.IncludeSubdirectories = _swIncludeSubdirs.Checked;
+            cfg.SubfolderDepth = depth;
+            cfg.ExcludePatterns = _txtExcludePatterns.Text.Trim();
+            cfg.EnableRealtimeWatch = string.Equals(_segMonitoringMode.SelectedValue, "Realtime", StringComparison.OrdinalIgnoreCase);
+            cfg.HashFrequencySeconds = int.Parse(_segHashFrequency.SelectedValue ?? "3600");
+
+            string tempCfgPath = Path.Combine(Path.GetTempPath(), $"verihash-svc-{Guid.NewGuid():N}.json");
+            string resultFile = Path.Combine(Path.GetTempPath(), $"verihash-svc-res-{Guid.NewGuid():N}.txt");
+
+            try
+            {
+                cfg.SaveToFile(tempCfgPath);
+                SetServiceButtonsBusy(true, "Applying...");
+
+                string args = $"--install-service --from-config \"{tempCfgPath}\" --config \"{ServiceConfig.DefaultConfigPath}\" --start --result-file \"{resultFile}\"";
+                var (ok, fallbackMsg) = await System.Threading.Tasks.Task.Run(() => WindowsServiceHost.RunElevatedSelfCommand(args));
+                string detail = File.Exists(resultFile) ? File.ReadAllText(resultFile).Trim() : fallbackMsg;
+
+                if (!IsDisposed)
+                {
+                    RefreshServiceStatusUI();
+                    MessageBox.Show(
+                        this,
+                        string.IsNullOrWhiteSpace(detail) ? fallbackMsg : detail,
+                        ok ? "Windows Service" : "Windows Service Error",
+                        MessageBoxButtons.OK,
+                        ok ? MessageBoxIcon.Information : MessageBoxIcon.Error
+                    );
+                }
+            }
+            finally
+            {
+                try { if (File.Exists(tempCfgPath)) File.Delete(tempCfgPath); } catch { }
+                try { if (File.Exists(resultFile)) File.Delete(resultFile); } catch { }
+                if (!IsDisposed)
+                {
+                    _btnInstallSyncService.Enabled = true;
+                    RefreshServiceStatusUI();
+                }
+            }
+        }
+
+        private async System.Threading.Tasks.Task ToggleStartStopServiceAsync()
+        {
+            bool currentlyRunning = WindowsServiceHost.QueryState() == WindowsServiceState.Running;
+            string verbFlag = currentlyRunning ? "--stop-service" : "--start-service";
+            string resultFile = Path.Combine(Path.GetTempPath(), $"verihash-svc-res-{Guid.NewGuid():N}.txt");
+
+            try
+            {
+                SetServiceButtonsBusy(true, currentlyRunning ? "Stopping..." : "Starting...");
+                var (ok, fallbackMsg) = await System.Threading.Tasks.Task.Run(
+                    () => WindowsServiceHost.RunElevatedSelfCommand($"{verbFlag} --result-file \"{resultFile}\"")
+                );
+                string detail = File.Exists(resultFile) ? File.ReadAllText(resultFile).Trim() : fallbackMsg;
+
+                if (!IsDisposed)
+                {
+                    RefreshServiceStatusUI();
+                    if (!ok)
+                    {
+                        MessageBox.Show(
+                            this,
+                            string.IsNullOrWhiteSpace(detail) ? fallbackMsg : detail,
+                            "Windows Service Error",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Error
+                        );
+                    }
+                }
+            }
+            finally
+            {
+                try { if (File.Exists(resultFile)) File.Delete(resultFile); } catch { }
+                if (!IsDisposed)
+                {
+                    _btnInstallSyncService.Enabled = true;
+                    RefreshServiceStatusUI();
+                }
+            }
+        }
+
+        private async System.Threading.Tasks.Task UninstallServiceAsync()
+        {
+            var confirm = MessageBox.Show(
+                this,
+                "Are you sure you want to stop and uninstall the VeriHash Windows Service?\n\nYour desktop settings and log files will not be deleted.",
+                "Uninstall Windows Service",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button2
+            );
+            if (confirm != DialogResult.Yes)
+                return;
+
+            string resultFile = Path.Combine(Path.GetTempPath(), $"verihash-svc-res-{Guid.NewGuid():N}.txt");
+            try
+            {
+                SetServiceButtonsBusy(true, "Removing...");
+                var (ok, fallbackMsg) = await System.Threading.Tasks.Task.Run(
+                    () => WindowsServiceHost.RunElevatedSelfCommand($"--uninstall-service --result-file \"{resultFile}\"")
+                );
+                string detail = File.Exists(resultFile) ? File.ReadAllText(resultFile).Trim() : fallbackMsg;
+
+                if (!IsDisposed)
+                {
+                    RefreshServiceStatusUI();
+                    MessageBox.Show(
+                        this,
+                        string.IsNullOrWhiteSpace(detail) ? fallbackMsg : detail,
+                        ok ? "Windows Service" : "Windows Service Error",
+                        MessageBoxButtons.OK,
+                        ok ? MessageBoxIcon.Information : MessageBoxIcon.Error
+                    );
+                }
+            }
+            finally
+            {
+                try { if (File.Exists(resultFile)) File.Delete(resultFile); } catch { }
+                if (!IsDisposed)
+                {
+                    _btnInstallSyncService.Enabled = true;
+                    RefreshServiceStatusUI();
+                }
+            }
+        }
+
+        private void UpdateSubfolderDepthState()
+        {
+            bool includeSubdirs = _swIncludeSubdirs.Checked;
+            bool customDepth = includeSubdirs && string.Equals(_segSubfolderDepthMode.SelectedValue, "Custom", StringComparison.OrdinalIgnoreCase);
+
+            _segSubfolderDepthMode.Enabled = includeSubdirs;
+            _segSubfolderDepthMode.Cursor = includeSubdirs ? Cursors.Hand : Cursors.Default;
+            _segSubfolderDepthMode.Invalidate();
+
+            _txtSubfolderDepth.Enabled = customDepth;
+            _txtSubfolderDepth.ApplyTheme();
         }
 
         private void UpdateScheduleState()
@@ -684,6 +1131,7 @@ namespace VeriHash
             _txtScanDir.ApplyTheme();
             _txtHashOutputFile.ApplyTheme();
             _txtLogfile.ApplyTheme();
+            _txtSubfolderDepth.ApplyTheme();
             _txtExcludePatterns.ApplyTheme();
             _cmbHashType.ApplyTheme();
         }
@@ -790,6 +1238,26 @@ namespace VeriHash
                 return;
             }
 
+            int parsedSubfolderDepth = 0;
+            bool isCustomDepth = string.Equals(_segSubfolderDepthMode.SelectedValue, "Custom", StringComparison.OrdinalIgnoreCase);
+            if (_swIncludeSubdirs.Checked && isCustomDepth)
+            {
+                if (!int.TryParse(_txtSubfolderDepth.Text.Trim(), out parsedSubfolderDepth) || parsedSubfolderDepth < 1 || parsedSubfolderDepth > 999)
+                {
+                    MessageBox.Show(
+                        "Please enter a valid subfolder depth between 1 and 999 (or switch Subfolder Depth to 'All Subfolders').",
+                        "Invalid Subfolder Depth",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning
+                    );
+                    return;
+                }
+            }
+            else if (isCustomDepth && int.TryParse(_txtSubfolderDepth.Text.Trim(), out int rememberedDepth) && rememberedDepth >= 1 && rememberedDepth <= 999)
+            {
+                parsedSubfolderDepth = rememberedDepth;
+            }
+
             Globals.directoryToCheck = _directoryToCheck;
             Globals.hashOutputFilename = _hashOutputFilename;
             Globals.logFilename = _logFilename;
@@ -797,6 +1265,7 @@ namespace VeriHash
             Globals.hashOutputFormat = _segOutputFormat.SelectedValue ?? "JSON";
             Globals.HashFrequency = int.Parse(_segHashFrequency.SelectedValue ?? "3600");
             Globals.includeSubdirectories = _swIncludeSubdirs.Checked;
+            Globals.subfolderDepth = parsedSubfolderDepth;
             Globals.excludePatterns = _txtExcludePatterns.Text.Trim();
             Globals.enableRealtimeWatch = string.Equals(_segMonitoringMode.SelectedValue, "Realtime", StringComparison.OrdinalIgnoreCase);
             Globals.autoStartMonitoring = _swAutoStart.Checked;

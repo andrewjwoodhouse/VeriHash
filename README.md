@@ -26,7 +26,7 @@ It also includes a built-in **Verify File** checksum tool for quickly hashing an
 - **Multi-Algorithm Support:** Hash files with **BLAKE3**, **SHA3-512**, **SHA3-256**, **SHA-512**, **SHA-384**, **SHA-256**, or **SHA-1** in a single streaming pass with retry handling for transiently locked files (`FileShare.ReadWrite`). SHA-3 automatically uses native OS CNG support on Windows 11 24H2+ with a built-in FIPS 202 fallback for older Windows builds.
 - **Persistent Baseline Across Restarts:** Automatically reloads the previous hash snapshot (`JSON`, `CSV`, or `Plaintext`) on launch so changes made while VeriHash was closed or during a reboot are caught on the next scan.
 - **Granular Change Detection:** Separately tracks and color-codes **added**, **modified**, **renamed** (1-to-1 matched by identical cryptographic hash), and **deleted** files using relative paths.
-- **Recursive Subfolder Scanning:** Optionally monitor nested subdirectories with automatic path validation that prevents placing the hash snapshot or log file inside the monitored directory tree.
+- **Recursive Subfolder Scanning with Depth Control:** Optionally monitor nested subdirectories with configurable **Subfolder Depth** (**All Subfolders** or a custom depth of `1`–`999` levels deep) enforced by both directory scans and real-time watch, plus automatic path validation preventing placing the hash snapshot or log file inside the monitored tree.
 - **Wildcard Exclusion Filters:** Ignore noisy temporary or metadata files and folders (e.g., `*.tmp, ~$*, Thumbs.db, desktop.ini, .git, node_modules`).
 
 ### Two Clean Monitoring Modes
@@ -44,7 +44,7 @@ It also includes a built-in **Verify File** checksum tool for quickly hashing an
 - **Instant Checksum Matching:** Paste an expected hash to get live **Verified Match** (with auto-detected algorithm) or **Mismatch** feedback, plus one-click **Copy** buttons for each checksum.
 
 ### Startup, System Tray & Modern Windows 11 Fluent UI
-- **Windows System Tray & Startup:** Supports **Start with Windows** (launches minimized via `--minimized`), **Auto-start Monitoring**, **Minimize to Tray**, **Close to Tray**, persistent tray icon when tray mode is enabled, and clean **Exit** (`Ctrl+Q` or top bar / tray menu) with confirmation while monitoring.
+- **Windows System Tray & Startup:** Supports **Start with Windows** (launches minimized via `--minimized`), **Auto-start Monitoring**, **Minimize to Tray**, **Close to Tray**, live tray status badges (plain icon when idle, **green dot** when monitoring is active, **red dot** on unread change alerts, plus live tooltip & context menu status), and clean **Exit** (`Ctrl+Q` or top bar / tray menu) with confirmation while monitoring.
 - **Atomic Snapshots & Session Reports:** Writes hash snapshots atomically in **JSON**, **CSV**, or **Plaintext**, maintains a persistent timestamped log file, and supports one-click **Export Report** from the live activity console.
 - **Windows 11 Fluent Design:** Native rounded corners and DWM title bar chrome (`dwmapi.dll`), **System / Light / Dark** theme selector in Settings, high-DPI (`PerMonitorV2`) responsive layouts, and custom WinUI 3–styled controls.
 
@@ -92,6 +92,12 @@ dotnet publish VeriHash.csproj -c Release -p:PublishProfile=SingleFile-win-x64 -
 | Flag | Description |
 | :--- | :--- |
 | `--minimized` | Skips the splash screen and starts VeriHash hidden in the Windows system tray (used automatically when **Start with Windows** is enabled). |
+| `--service [--config "<path>"]` | Runs VeriHash headlessly as a native Windows Service under the Windows Service Control Manager (default config: `C:\ProgramData\VeriHash\service-config.json`). |
+| `--console [--config "<path>"]` | Runs the exact same headless service monitor interactively in the terminal (press `Ctrl+C` to stop) — useful for validating server configs before starting the service. |
+| `--install-service [--config "<path>"] [--start]` | Registers (or updates) `VeriHashService` with automatic startup and failure recovery (requires Administrator privileges). |
+| `--start-service` / `--stop-service` | Starts or stops `VeriHashService` (requires Administrator privileges). |
+| `--uninstall-service` | Stops and removes `VeriHashService` (requires Administrator privileges). |
+| `--export-service-config [--config "<path>"]` | Exports your current desktop Settings and Notification settings to a machine-wide `service-config.json` file. |
 
 ---
 
@@ -102,7 +108,7 @@ dotnet publish VeriHash.csproj -c Release -p:PublishProfile=SingleFile-win-x64 -
   - **Scan Directory:** Folder to monitor for integrity changes.
   - **Hash Output File:** Destination for atomic hash snapshots (must be outside the monitored tree).
   - **Log File:** Persistent scan & alert log path (must be outside the monitored tree).
-  - **Include Subfolders:** Toggle recursive monitoring of nested subdirectories.
+  - **Include Subfolders & Subfolder Depth:** Toggle recursive monitoring of nested subdirectories, and choose **All Subfolders** or a **Custom Depth** (`1`–`999` levels deep; e.g., `1` monitors the root folder and its immediate child folders only).
   - **Exclude Patterns:** Comma-separated wildcard patterns or folder names to skip (default: `*.tmp, ~$*, Thumbs.db, desktop.ini`).
 - **Hashing & Schedule**
   - **Hash Algorithm:** Defaults to **BLAKE3 (Recommended)**, with **SHA3-512**, **SHA3-256**, **SHA-512**, **SHA-384**, **SHA-256**, and **SHA-1** also available (see [Supported Hash Algorithms](#supported-hash-algorithms) below).
@@ -136,7 +142,7 @@ Toggle **Enable Notifications** at the top of the **Notifications** dialog to en
   - **Slack (Incoming Webhook)** — Block Kit header, summary, and metadata layout
   - **Discord (Webhook Embed)** — formatted embed card with directory, summary, and timestamp
   - **Splunk HEC / SIEM Event** — Splunk HTTP Event Collector JSON envelope (`sourcetype: "verihash:fim"`)
-- Choose a **Max Files in Payload** cap (default **50 files**, configurable from 25–500 or Unlimited) to keep `{files}` compact during large change bursts while `{summary}` is always safely capped under **900 characters** for Discord, PagerDuty, Slack, and Microsoft Teams compatibility. The full, untruncated file list is always saved to the local VeriHash log file.
+- Choose a **Max Files in Payload** cap (default **50 files**, configurable from 25–500 or Unlimited) to keep `{files}` compact during large change bursts while `{summary}` is always safely capped under **900 characters** for Discord, PagerDuty, Slack, and Microsoft Teams compatibility. Activity alerts and log entries are also capped to concise previews (up to 20 items per change category) so large folder trees never flood the UI or log file.
 - Click **Test Webhook** to send a sample payload and inspect the HTTP status code and response body.
 
 > **Tip — Free Webhook Testing:** You can test VeriHash webhooks for free without setting up your own server by visiting **[https://webhook.site/](https://webhook.site/)**. Copy the unique URL it generates, paste it into **Webhook URL** in VeriHash, pick a **Payload Preset**, and click **Test Webhook** — the full JSON request headers and body will appear live in your browser.
@@ -326,27 +332,93 @@ subdir\config.json: a69f73cca23a9ac5c8b567dc185a756e...
 
 ---
 
+## Running as a Windows Service (Server Mode)
+
+On Windows Server (or unattended workstations), the same single `VeriHash.exe` can run natively as a **Windows Service** (`VeriHashService`) with **no user sign-in required**.
+
+Because Windows Services run headlessly in Session 0 under `LocalSystem` (or a dedicated service account), service mode reads a machine-wide configuration file at `C:\ProgramData\VeriHash\service-config.json` instead of a per-user `%LocalAppData%` profile, and dispatches alerts via **Webhooks**, **gRPC**, hash snapshots, and log files (desktop toast popups are automatically disabled in service mode).
+
+### Option A: One-Click Setup from the UI
+1. Copy `VeriHash.exe` to a permanent location on the server (for example, `C:\Program Files\VeriHash\VeriHash.exe`).
+2. Configure your monitored folder, subfolder depth, hash algorithm, monitoring mode, and **Webhook / gRPC Notifications**.
+3. Open **Settings → Windows Service (Server Mode)** and click **Install & Start Service** (accept the Administrator UAC prompt).
+   - VeriHash automatically exports your settings to `C:\ProgramData\VeriHash\service-config.json`, registers `VeriHashService` with automatic startup and failure recovery, and starts monitoring immediately.
+   - Whenever you change Settings or Notifications later, click **Sync Config & Restart** to push the updated configuration to the service.
+
+### Option B: Command-Line / PowerShell Deployment (Server Core & Automation)
+Run an **elevated PowerShell** prompt:
+
+```powershell
+# 1. Create or copy C:\ProgramData\VeriHash\service-config.json (sample below)
+# 2. Install and start VeriHashService (sets automatic startup & crash recovery)
+& "C:\Program Files\VeriHash\VeriHash.exe" --install-service --config "C:\ProgramData\VeriHash\service-config.json" --start
+
+# Check status
+Get-Service VeriHashService
+
+# Stop / start / uninstall anytime
+& "C:\Program Files\VeriHash\VeriHash.exe" --stop-service
+& "C:\Program Files\VeriHash\VeriHash.exe" --start-service
+& "C:\Program Files\VeriHash\VeriHash.exe" --uninstall-service
+```
+
+To test your `service-config.json` interactively before starting the Windows Service:
+```powershell
+& "C:\Program Files\VeriHash\VeriHash.exe" --console --config "C:\ProgramData\VeriHash\service-config.json"
+```
+
+**Sample `C:\ProgramData\VeriHash\service-config.json`:**
+```json
+{
+  "DirectoryToCheck": "D:\\CriticalApp\\Config",
+  "HashOutputFilename": "C:\\ProgramData\\VeriHash\\baseline.json",
+  "HashOutputFormat": "JSON",
+  "LogFilename": "C:\\ProgramData\\VeriHash\\verihash.log",
+  "HashType": "BLAKE3",
+  "IncludeSubdirectories": true,
+  "SubfolderDepth": 2,
+  "ExcludePatterns": "*.tmp, ~$*, Thumbs.db, desktop.ini",
+  "EnableRealtimeWatch": true,
+  "HashFrequencySeconds": 3600,
+  "UseNotifications": true,
+  "UseWebhooks": true,
+  "WebhookUrl": "https://hooks.example.com/verihash",
+  "WebhookPayloadTemplate": "{\"timestamp\":\"{timestamp}\",\"directory\":\"{directory}\",\"summary\":\"{summary}\",\"files\":{files}}",
+  "WebhookMaxFiles": 50,
+  "UseGrpc": false,
+  "GrpcEndpoint": "",
+  "GrpcMethodPath": "/verihash.v1.AlertService/SendFileAlert",
+  "GrpcAuthToken": "",
+  "GrpcMaxFilesPerBatch": 500
+}
+```
+
+> **Security Tip:** If `service-config.json` contains a webhook secret, PagerDuty routing key, or gRPC Bearer token, restrict NTFS permissions on `C:\ProgramData\VeriHash\service-config.json` so only `SYSTEM` and `Administrators` can read it.
+
+---
+
 ## Project Structure
 
 ```text
 VeriHash/
 ├── Form1.cs                    # Main dashboard, scheduler, FileSystemWatcher, tray & report export
-├── Settings.cs                 # Locations, exclusions, hashing, real-time watch & startup settings
+├── Settings.cs                 # Locations, subfolder depth, hashing, tray & Windows Service manager
 ├── NotificationSettings.cs     # Desktop, Webhook (with presets) & gRPC configuration/testing dialog
-├── VerifyFileDialog.cs         # Drag-and-drop single-file SHA-1/256/512 checksum verifier
+├── VerifyFileDialog.cs         # Drag-and-drop single-file BLAKE3/SHA-3/SHA-2/SHA-1 checksum verifier
 ├── AboutBox.cs                 # Theme-aware WebView2 About dialog
 ├── SplashScreen.cs             # Startup splash card
 ├── GenerateHash.cs             # Single-pass scanner, baseline loader, rename/diff engine & atomic writer
 ├── CryptoHashes.cs             # Native/managed SHA3-256, SHA3-512 (FIPS 202) & BLAKE3 hash implementations
-├── GrpcAlertClient.cs          # Native .NET 8 HTTP/2 + Protobuf v3 gRPC alert client
+├── GrpcAlertClient.cs          # Native .NET 8 HTTP/2 + Protobuf v3 gRPC alert client with batching
+├── WindowsServiceHost.cs       # Native Windows SCM service host, ServiceConfig & headless runner
 ├── Globals.cs                  # Persisted settings, Windows startup helper, logging & alert dispatch
-├── Program.cs                  # Entry point with PerMonitorV2 DPI & --minimized support
+├── Program.cs                  # Entry point (Desktop UI, --minimized, --service, --console & SCM verbs)
 ├── Program2.cs                 # Headless batch scan helper
 ├── Protos/
 │   └── verihash_alerts.proto   # Protobuf v3 contract for gRPC AlertService receivers
 ├── UI/
 │   ├── Windows11Theme.cs       # Light/Dark palettes, typography & Windows 11 DWM chrome
-│   ├── FluentControls.cs       # Custom WinUI 3–styled cards, buttons, toggles, badges & inputs
+│   ├── FluentControls.cs       # Custom WinUI 3–styled cards, buttons, toggles, dropdowns & inputs
 │   └── DesktopToastNotification.cs # Windows 11 desktop alert popup when minimized/in tray
 └── Resources/
     └── verihash.png            # Application logo

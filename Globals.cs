@@ -41,6 +41,8 @@ namespace VeriHash
         public static bool minimizeToTray = true;
         public static bool closeToTray = true;
         public static bool includeSubdirectories = false;
+        /// <summary>0 = all subfolders (unlimited); X >= 1 = up to X subfolder levels deep.</summary>
+        public static int subfolderDepth = 0;
         public static string excludePatterns = "*.tmp, ~$*, Thumbs.db, desktop.ini";
         public static bool enableRealtimeWatch = false;
         public static bool autoStartMonitoring = false;
@@ -90,6 +92,7 @@ namespace VeriHash
             minimizeToTray = Properties.Settings.Default.minimizeToTray;
             closeToTray = Properties.Settings.Default.closeToTray;
             includeSubdirectories = Properties.Settings.Default.includeSubdirectories;
+            subfolderDepth = Math.Max(0, Properties.Settings.Default.subfolderDepth);
             excludePatterns = Properties.Settings.Default.excludePatterns ?? string.Empty;
             enableRealtimeWatch = Properties.Settings.Default.enableRealtimeWatch;
             autoStartMonitoring = Properties.Settings.Default.autoStartMonitoring;
@@ -112,6 +115,7 @@ namespace VeriHash
             Properties.Settings.Default.minimizeToTray = minimizeToTray;
             Properties.Settings.Default.closeToTray = closeToTray;
             Properties.Settings.Default.includeSubdirectories = includeSubdirectories;
+            Properties.Settings.Default.subfolderDepth = subfolderDepth;
             Properties.Settings.Default.excludePatterns = excludePatterns;
             Properties.Settings.Default.enableRealtimeWatch = enableRealtimeWatch;
             Properties.Settings.Default.autoStartMonitoring = autoStartMonitoring;
@@ -314,10 +318,6 @@ namespace VeriHash
             if (added.Count > 0) parts.Add(FormatCategory("Added", added, previewPerCategory));
 
             string summary = string.Join(" | ", parts);
-            if (total > previewPerCategory && summary.Contains(" more", StringComparison.Ordinal))
-            {
-                summary += " (see VeriHash log for full list)";
-            }
 
             if (summary.Length <= maxLength)
                 return summary;
@@ -330,7 +330,7 @@ namespace VeriHash
             if (added.Count > 0) countParts.Add($"{added.Count} added");
 
             string header = $"{total:N0} file change(s) ({string.Join(", ", countParts)})";
-            const string suffix = "... (see VeriHash log for full list)";
+            const string suffix = "...";
 
             if (header.Length + suffix.Length + 3 >= maxLength)
             {
