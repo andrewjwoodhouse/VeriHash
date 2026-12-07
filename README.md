@@ -20,6 +20,13 @@ It also includes a built-in **Verify File** checksum tool for quickly hashing an
 
 ---
 
+## Security Considerations
+
+VeriHash is designed to detect unauthorized or unexpected file changes. It does not prevent modifications from occurring. For maximum protection, store baseline snapshots and logs in locations with restricted permissions and use HTTPS-secured webhook or gRPC endpoints. Administrators with sufficient privileges may be able to modify both monitored files and baseline data, so VeriHash should be used as part of a broader security monitoring strategy.
+
+
+---
+
 ## Key Features
 
 ### Cryptographic Monitoring & Persistent Baselines
