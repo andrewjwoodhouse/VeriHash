@@ -1,7 +1,5 @@
 # Security Policy
 
-## Reporting a Vulnerability
-
 ## Supported Versions
 
 VeriHash is actively developed on the `master` branch. Security fixes are provided in the latest version only.
