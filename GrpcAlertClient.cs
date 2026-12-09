@@ -31,7 +31,7 @@ namespace VeriHash
         IReadOnlyList<string> Deleted);
 
     /// <summary>
-    /// Native .NET 8 gRPC over HTTP/2 + Protobuf v3 client implementing Protos/verihash_alerts.proto
+    /// Native .NET 10 gRPC over HTTP/2 + Protobuf v3 client implementing Protos/verihash_alerts.proto
     /// with zero external NuGet dependencies. Supports both TLS (h2) and cleartext (h2c) endpoints.
     /// </summary>
     public static class GrpcAlertClient

@@ -5,7 +5,7 @@
 
   <p>
     <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%2011-0067C0?style=flat-square&logo=windows11" />
-    <img alt=".NET 8" src="https://img.shields.io/badge/.NET-8.0-512BD4?style=flat-square&logo=dotnet" />
+    <img alt=".NET 10 LTS" src="https://img.shields.io/badge/.NET-10.0%20LTS-512BD4?style=flat-square&logo=dotnet" />
     <img alt="License" src="https://img.shields.io/badge/license-MIT-0F7B0F?style=flat-square" />
   </p>
 </div>
@@ -14,7 +14,7 @@
 
 ## Overview
 
-**VeriHash** is a native Windows 11 desktop File Integrity Monitoring (FIM) application built with C# and .NET 8. It protects directories against unauthorized or unexpected changes by computing cryptographic hashes (**BLAKE3**, **SHA3-512**, **SHA3-256**, **SHA-512**, **SHA-384**, **SHA-256**, or **SHA-1**), maintaining persistent baselines across restarts, detecting **added**, **modified**, **renamed**, and **deleted** files, exporting atomic snapshots, and dispatching alerts via **Windows 11 Desktop Notifications**, **HTTP JSON Webhooks**, and **gRPC (HTTP/2 + Protobuf)**.
+**VeriHash** is a native Windows 11 desktop File Integrity Monitoring (FIM) application built with C# and .NET 10 LTS. It protects directories against unauthorized or unexpected changes by computing cryptographic hashes (**BLAKE3**, **SHA3-512**, **SHA3-256**, **SHA-512**, **SHA-384**, **SHA-256**, or **SHA-1**), maintaining persistent baselines across restarts, detecting **added**, **modified**, **renamed**, and **deleted** files, exporting atomic snapshots, and dispatching alerts via **Windows 11 Desktop Notifications**, **HTTP JSON Webhooks**, and **gRPC (HTTP/2 + Protobuf)**.
 
 It also includes a built-in **Verify File** checksum tool for quickly hashing and validating individual files via drag-and-drop.
 
@@ -44,7 +44,7 @@ VeriHash is designed to detect unauthorized or unexpected file changes. It does 
 ### Multi-Channel Alerts (Desktop, Webhooks & gRPC)
 - **Windows 11 Desktop Notifications:** Non-focus-stealing Fluent toast alerts when minimized or running in the system tray, showing change counts, affected filenames, and quick **Open VeriHash** / **Dismiss** actions, plus a built-in **Test Desktop Notification** button.
 - **HTTP JSON Webhooks:** Delivers HTTP/HTTPS `POST` JSON alerts with built-in **Payload Presets** (**Default**, **PagerDuty Change Event v2**, **Microsoft Teams Adaptive Card**, **Slack**, **Discord**, and **Splunk HEC / SIEM**), JSON-safe template tokens, a **Test Webhook** validator, and a live response viewer.
-- **gRPC Alerts (HTTP/2 + Protobuf):** Sends strongly-typed `FileAlertRequest` Protobuf v3 messages over native .NET 8 HTTP/2 (`https://` h2 or `http://` h2c) with zero third-party gRPC dependencies, editable Service/Method fields, optional `Authorization: Bearer` metadata, an in-app beginner guide, live **View / Export Schema...** `.proto` exporter, and a built-in **Test gRPC** validator.
+- **gRPC Alerts (HTTP/2 + Protobuf):** Sends strongly-typed `FileAlertRequest` Protobuf v3 messages over native .NET 10 HTTP/2 (`https://` h2 or `http://` h2c) with zero third-party gRPC dependencies, editable Service/Method fields, optional `Authorization: Bearer` metadata, an in-app beginner guide, live **View / Export Schema...** `.proto` exporter, and a built-in **Test gRPC** validator.
 
 ### Single-File Checksum Verifier (`Verify File`)
 - **Drag & Drop or Browse:** Drop any file onto the **Verify File** dialog to compute **BLAKE3, SHA3-512, SHA3-256, SHA-512, SHA-384, SHA-256, and SHA-1** simultaneously in one streaming read pass.
@@ -60,7 +60,7 @@ VeriHash is designed to detect unauthorized or unexpected file changes. It does 
 ## Requirements
 
 - **OS:** Windows 10 / Windows 11 (recommended for full Fluent DWM styling)
-- **SDK / Runtime:** [.NET 8.0 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) (Windows Desktop)
+- **SDK / Runtime:** [.NET 10.0 LTS SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (Windows Desktop)
 - **WebView2 Runtime:** Pre-installed on Windows 11 (used for the About dialog)
 
 ---
@@ -80,7 +80,7 @@ Or open `VeriHash.sln` in **Visual Studio 2022+** and press **F5**.
 
 ### Package as a Single Executable (`VeriHash.exe`)
 
-VeriHash includes a publish profile ([SingleFile-win-x64.pubxml](Properties/PublishProfiles/SingleFile-win-x64.pubxml)) that builds a self-contained, compressed Windows x64 single-file executable (bundles the .NET 8 Windows Desktop runtime and `WebView2Loader.dll` — no .NET runtime installation required on target PCs):
+VeriHash includes a publish profile ([SingleFile-win-x64.pubxml](Properties/PublishProfiles/SingleFile-win-x64.pubxml)) that builds a self-contained, compressed Windows x64 single-file executable (bundles the .NET 10 LTS Windows Desktop runtime and `WebView2Loader.dll` — no .NET runtime installation required on target PCs):
 
 ```powershell
 dotnet publish VeriHash.csproj -c Release -p:PublishProfile=SingleFile-win-x64
@@ -88,7 +88,7 @@ dotnet publish VeriHash.csproj -c Release -p:PublishProfile=SingleFile-win-x64
 
 Output: `publish\win-x64\VeriHash.exe` (a single standalone `.exe`).
 
-To produce a smaller executable for PCs that already have the .NET 8 Windows Desktop Runtime installed, override `SelfContained`:
+To produce a smaller executable for PCs that already have the .NET 10 Windows Desktop Runtime installed, override `SelfContained`:
 
 ```powershell
 dotnet publish VeriHash.csproj -c Release -p:PublishProfile=SingleFile-win-x64 -p:SelfContained=false
@@ -191,7 +191,7 @@ When changes are detected, `{files}` expands to:
 
 #### gRPC Alerts (HTTP/2 + Protobuf)
 
-VeriHash includes a built-in, zero-dependency .NET 8 **gRPC** alert client (`GrpcAlertClient.cs`) that sends structured **Protocol Buffers (proto3)** messages over **HTTP/2**. This is ideal for integrating VeriHash with internal security collectors, SIEM ingestion microservices, SOC pipelines, or custom Go / .NET / Python / Rust alert receivers where low-overhead, strongly-typed RPC calls are preferred over JSON webhooks.
+VeriHash includes a built-in, zero-dependency .NET 10 **gRPC** alert client (`GrpcAlertClient.cs`) that sends structured **Protocol Buffers (proto3)** messages over **HTTP/2**. This is ideal for integrating VeriHash with internal security collectors, SIEM ingestion microservices, SOC pipelines, or custom Go / .NET / Python / Rust alert receivers where low-overhead, strongly-typed RPC calls are preferred over JSON webhooks.
 
 > **New to gRPC?** Click the circular **`i`** info button next to the **gRPC Alerts** toggle inside VeriHash's **Notifications** dialog for an in-app step-by-step configuration guide.
 
@@ -416,7 +416,7 @@ VeriHash/
 ├── SplashScreen.cs             # Startup splash card
 ├── GenerateHash.cs             # Single-pass scanner, baseline loader, rename/diff engine & atomic writer
 ├── CryptoHashes.cs             # Native/managed SHA3-256, SHA3-512 (FIPS 202) & BLAKE3 hash implementations
-├── GrpcAlertClient.cs          # Native .NET 8 HTTP/2 + Protobuf v3 gRPC alert client with batching
+├── GrpcAlertClient.cs          # Native .NET 10 HTTP/2 + Protobuf v3 gRPC alert client with batching
 ├── WindowsServiceHost.cs       # Native Windows SCM service host, ServiceConfig & headless runner
 ├── Globals.cs                  # Persisted settings, Windows startup helper, logging & alert dispatch
 ├── Program.cs                  # Entry point (Desktop UI, --minimized, --service, --console & SCM verbs)

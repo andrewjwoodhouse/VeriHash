@@ -33,9 +33,13 @@ namespace VeriHash.UI
     /// </summary>
     public class FluentCard : Panel
     {
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public int CornerRadius { get; set; } = 8;
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public bool UseSecondarySurface { get; set; }
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public Color? CustomFillColor { get; set; }
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public Color? CustomBorderColor { get; set; }
 
         public FluentCard()
@@ -95,7 +99,9 @@ namespace VeriHash.UI
         [DefaultValue(5)]
         public int CornerRadius { get; set; } = 5;
 
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public int HorizontalPadding { get; set; } = 14;
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public int VerticalPadding { get; set; } = 7;
 
         public FluentButton()
@@ -527,12 +533,14 @@ namespace VeriHash.UI
         private FluentBadgeTone _tone = FluentBadgeTone.Neutral;
         private bool _showDot;
 
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public FluentBadgeTone Tone
         {
             get => _tone;
             set { _tone = value; Invalidate(); }
         }
 
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public bool ShowDot
         {
             get => _showDot;
@@ -648,6 +656,7 @@ namespace VeriHash.UI
             set => _inner.Text = value ?? string.Empty;
         }
 
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public bool Multiline
         {
             get => _inner.Multiline;
@@ -659,6 +668,7 @@ namespace VeriHash.UI
             }
         }
 
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public bool ReadOnly
         {
             get => _inner.ReadOnly;
@@ -669,18 +679,21 @@ namespace VeriHash.UI
             }
         }
 
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public string PlaceholderText
         {
             get => _inner.PlaceholderText;
             set => _inner.PlaceholderText = value;
         }
 
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public bool UseSystemPasswordChar
         {
             get => _inner.UseSystemPasswordChar;
             set => _inner.UseSystemPasswordChar = value;
         }
 
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public bool UseMonospace
         {
             get => _useMonospace;
@@ -816,6 +829,7 @@ namespace VeriHash.UI
 
         public IReadOnlyList<SegmentedOption> Options => _options;
 
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public int SelectedIndex
         {
             get => _selectedIndex;
@@ -830,6 +844,7 @@ namespace VeriHash.UI
             }
         }
 
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public string? SelectedValue
         {
             get => _selectedIndex >= 0 && _selectedIndex < _options.Count ? _options[_selectedIndex].Value : null;
@@ -978,6 +993,7 @@ namespace VeriHash.UI
         private float _phase;
         private bool _running = true;
 
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public bool IsRunning
         {
             get => _running;
@@ -1170,6 +1186,7 @@ namespace VeriHash.UI
 
         public event EventHandler? SelectedIndexChanged;
 
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public int SelectedIndex
         {
             get => _selectedIndex;
@@ -1184,6 +1201,7 @@ namespace VeriHash.UI
             }
         }
 
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public object? SelectedItem
         {
             get => _selectedIndex >= 0 && _selectedIndex < Items.Count ? Items[_selectedIndex] : null;
